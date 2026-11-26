@@ -260,6 +260,11 @@ OcScanVariables (
       break;
     }
 
+    if (CompareGuid (&CursorGuid, &NextGuid) && (StrCmp (Cursor, Next) == 0)) {
+      Status = EFI_DEVICE_ERROR;
+      break;
+    }
+
     NameSize = StrSize (Next);
     Result   = ProcessVariable (&NextGuid, Next, Context);
     if (Result == OcProcessVariableAbort) {
@@ -292,6 +297,11 @@ OcScanVariables (
   return Status;
 }
 
+typedef struct {
+  BOOLEAN     PreserveBoot;
+  EFI_STATUS  FirstError;
+} DELETE_CONTEXT;
+
 STATIC
 OC_PROCESS_VARIABLE_RESULT
 EFIAPI
@@ -301,19 +311,30 @@ DeleteVariable (
   IN VOID      *Context
   )
 {
-  EFI_STATUS  Status;
-  BOOLEAN     Restart;
-  BOOLEAN     *PreserveBoot;
+  EFI_STATUS      Status;
+  UINTN           Size;
+  BOOLEAN         Restart;
+  DELETE_CONTEXT  *DeleteContext;
 
   ASSERT (Guid != NULL);
   ASSERT (Name != NULL);
   ASSERT (Context != NULL);
 
-  PreserveBoot = Context;
-  Restart      = FALSE;
+  DeleteContext = Context;
+  Restart       = FALSE;
 
-  if (IsDeletableVariable (Name, Guid, *PreserveBoot)) {
+  if (IsDeletableVariable (Name, Guid, DeleteContext->PreserveBoot)) {
     Status = gRT->SetVariable (Name, Guid, 0, 0, NULL);
+    if (!EFI_ERROR (Status)) {
+      Size   = 0;
+      Status = gRT->GetVariable (Name, Guid, NULL, &Size, NULL);
+      if (Status == EFI_NOT_FOUND) {
+        Status = EFI_SUCCESS;
+      } else if (!EFI_ERROR (Status) || (Status == EFI_BUFFER_TOO_SMALL)) {
+        Status = EFI_DEVICE_ERROR;
+      }
+    }
+
     if (!EFI_ERROR (Status)) {
       DEBUG ((
         DEBUG_INFO,
@@ -326,7 +347,11 @@ DeleteVariable (
       // may produce unpredictable results, so we restart.
       //
       Restart = TRUE;
-    } else if ((Status == EFI_NOT_FOUND) || (Status == EFI_SECURITY_VIOLATION)) {
+    } else if ((Status == EFI_NOT_FOUND) || (Status == EFI_SECURITY_VIOLATION) || (Status == EFI_WRITE_PROTECTED)) {
+      //
+      // Firmware-protected variables (e.g. Apple secure boot ones on Macs) are expected to stay,
+      // they must not stop NVRAM reset.
+      //
       DEBUG ((
         DEBUG_INFO,
         "Deleting %g:%s... SKIP - %r\n",
@@ -335,6 +360,10 @@ DeleteVariable (
         Status
         ));
     } else {
+      if (!EFI_ERROR (DeleteContext->FirstError)) {
+        DeleteContext->FirstError = Status;
+      }
+
       DEBUG ((
         DEBUG_INFO,
         "Deleting %g:%s... FAIL - %r\n",
@@ -348,15 +377,6 @@ DeleteVariable (
   }
 
   return Restart ? OcProcessVariableRestart : OcProcessVariableContinue;
-}
-
-STATIC
-VOID
-DeleteVariables (
-  IN BOOLEAN  PreserveBoot
-  )
-{
-  OcScanVariables (DeleteVariable, &PreserveBoot);
 }
 
 STATIC
@@ -463,7 +483,7 @@ OcRestoreNvramProtection (
   }
 }
 
-VOID
+EFI_STATUS
 OcDeleteVariables (
   IN BOOLEAN  PreserveBoot
   )
@@ -475,6 +495,8 @@ OcDeleteVariables (
   VOID                          *BootOption;
   UINTN                         BootOptionSize;
   UINT16                        BootOptionIndex;
+  DELETE_CONTEXT                DeleteContext;
+  EFI_STATUS                    ScanStatus;
 
   DEBUG ((DEBUG_INFO, "OCVAR: NVRAM cleanup %d...\n", PreserveBoot));
 
@@ -495,7 +517,14 @@ OcDeleteVariables (
                              &BootProtectSize,
                              &BootProtect
                              );
+    //
+    // A missing or damaged marker must not block the cleanup that is meant to repair NVRAM.
+    //
     if (EFI_ERROR (Status) || (BootProtectSize != sizeof (BootProtect))) {
+      if (Status != EFI_NOT_FOUND) {
+        DEBUG ((DEBUG_INFO, "OCVAR: Ignoring unreadable boot protection marker - %r\n", Status));
+      }
+
       BootProtect = 0;
     }
   }
@@ -513,11 +542,18 @@ OcDeleteVariables (
         (UINT32)BootOptionSize
         ));
     } else {
+      //
+      // Nothing to preserve: clean up anyway, OpenCore recreates the bootstrap option.
+      //
+      DEBUG ((DEBUG_INFO, "OCVAR: No bootstrap option to preserve\n"));
       BootProtect = 0;
     }
   }
 
-  DeleteVariables (PreserveBoot);
+  DeleteContext.PreserveBoot = PreserveBoot;
+  DeleteContext.FirstError   = EFI_SUCCESS;
+  ScanStatus = OcScanVariables (DeleteVariable, &DeleteContext);
+  Status     = EFI_SUCCESS;
 
   if ((BootProtect & OC_BOOT_PROTECT_VARIABLE_BOOTSTRAP) != 0) {
     BootOptionIndex = 1;
@@ -543,6 +579,11 @@ OcDeleteVariables (
   }
 
   OcRestoreNvramProtection (FwRuntime);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  return EFI_ERROR (ScanStatus) ? ScanStatus : DeleteContext.FirstError;
 }
 
 EFI_STATUS
@@ -550,7 +591,13 @@ OcResetNvram (
   IN     BOOLEAN  PreserveBoot
   )
 {
-  OcDeleteVariables (PreserveBoot);
+  EFI_STATUS  Status;
+
+  Status = OcDeleteVariables (PreserveBoot);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   DirectResetCold ();
   return EFI_DEVICE_ERROR;
 }

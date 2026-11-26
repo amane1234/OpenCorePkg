@@ -42,6 +42,10 @@ OcAllocatePagesFromTop (
   EFI_PHYSICAL_ADDRESS   Candidate;
   UINT64                 AvailablePages;
   UINTN                  NumEntries;
+  UINTN                  Index;
+  EFI_PHYSICAL_ADDRESS   Ceiling;
+  EFI_PHYSICAL_ADDRESS   Best;
+  BOOLEAN                Found;
   EFI_MEMORY_DESCRIPTOR  *Desc;
 
   if ((Pages == 0) || ((CheckRange != NULL) && (Pages > (MAX_UINTN >> EFI_PAGE_SHIFT)))) {
@@ -65,19 +69,32 @@ OcAllocatePagesFromTop (
   Status = EFI_NOT_FOUND;
 
   NumEntries = MemoryMapSize / DescriptorSize;
-  while (NumEntries > 0) {
-    --NumEntries;
-    Desc = NEXT_MEMORY_DESCRIPTOR (MemoryMap, NumEntries * DescriptorSize);
-    if ((Desc->Type != EfiConventionalMemory) || (Desc->PhysicalStart >= *Memory)) {
-      continue;
+  Ceiling    = *Memory;
+  for (;;) {
+    Found = FALSE;
+    Best  = 0;
+    for (Index = 0; Index < NumEntries; ++Index) {
+      Desc = NEXT_MEMORY_DESCRIPTOR (MemoryMap, Index * DescriptorSize);
+      if ((Desc->Type != EfiConventionalMemory) || (Desc->PhysicalStart >= *Memory)) {
+        continue;
+      }
+
+      AvailablePages = MIN (Desc->NumberOfPages, (*Memory - Desc->PhysicalStart) >> EFI_PAGE_SHIFT);
+      if (Pages <= AvailablePages) {
+        Candidate = Desc->PhysicalStart + EFI_PAGES_TO_SIZE (AvailablePages - Pages);
+        if ((Candidate < Ceiling) && (!Found || (Candidate > Best))) {
+          Best  = Candidate;
+          Found = TRUE;
+        }
+      }
     }
 
-    AvailablePages = MIN (Desc->NumberOfPages, (*Memory - Desc->PhysicalStart) >> EFI_PAGE_SHIFT);
-    if (Pages > AvailablePages) {
-      continue;
+    if (!Found) {
+      break;
     }
 
-    Candidate = Desc->PhysicalStart + EFI_PAGES_TO_SIZE (AvailablePages - Pages);
+    Ceiling   = Best;
+    Candidate = Best;
     if ((CheckRange != NULL) && CheckRange (Candidate, EFI_PAGES_TO_SIZE (Pages))) {
       continue;
     }

@@ -27,60 +27,148 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
+STATIC BOOLEAN  mHibernatePairInvalid;
+
+typedef struct {
+  CHAR16  *Name;
+  VOID    *Data;
+  UINTN   Size;
+  UINT32  Attributes;
+} HIBERNATE_VARIABLE;
+
+STATIC
+EFI_STATUS
+InternalVerifyVariable (
+  IN HIBERNATE_VARIABLE  *Expected
+  )
+{
+  EFI_STATUS  Status;
+  VOID        *Data;
+  UINTN       Size;
+  UINT32      Attributes;
+
+  Data   = NULL;
+  Status = GetVariable3 (Expected->Name, &gAppleBootVariableGuid, &Data, &Size, &Attributes);
+  if (Status == EFI_NOT_FOUND) {
+    return Expected->Size == 0 ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+  }
+
+  if (!EFI_ERROR (Status)) {
+    if ((Expected->Size == 0) || (Size != Expected->Size) || (Attributes != Expected->Attributes) ||
+        (CompareMem (Data, Expected->Data, Size) != 0))
+    {
+      Status = EFI_DEVICE_ERROR;
+    }
+
+    if (Data != NULL) {
+      SecureZeroMem (Data, Size);
+      FreePool (Data);
+    }
+  }
+
+  return Status;
+}
+
+STATIC
+EFI_STATUS
+InternalWriteVariable (
+  IN HIBERNATE_VARIABLE  *Variable
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = gRT->SetVariable (
+                  Variable->Name,
+                  &gAppleBootVariableGuid,
+                  Variable->Attributes,
+                  Variable->Size,
+                  Variable->Data
+                  );
+  if ((Variable->Size == 0) && (Status == EFI_NOT_FOUND)) {
+    Status = EFI_SUCCESS;
+  }
+
+  return EFI_ERROR (Status) ? Status : InternalVerifyVariable (Variable);
+}
+
 STATIC
 EFI_STATUS
 InternalPublishHibernateVars (
   IN AppleRTCHibernateVars  *RtcVars
   )
 {
-  EFI_STATUS  Status;
-  EFI_STATUS  RollbackStatus;
-  VOID        *PreviousKey;
-  UINTN       PreviousSize;
-  UINT32      PreviousAttributes;
+  HIBERNATE_VARIABLE  New[2];
+  HIBERNATE_VARIABLE  Old[ARRAY_SIZE (New)];
+  EFI_STATUS          Status;
+  EFI_STATUS          RestoreStatus;
+  UINTN               Index;
+  UINTN               Attempted;
 
-  PreviousKey = NULL;
-  Status      = GetVariable3 (L"boot-image-key", &gAppleBootVariableGuid, &PreviousKey, &PreviousSize, &PreviousAttributes);
-  if (Status == EFI_NOT_FOUND) {
-    PreviousSize       = 0;
-    PreviousAttributes = 0;
-  } else if (EFI_ERROR (Status)) {
-    return Status;
+  New[0].Name       = L"boot-image-key";
+  New[0].Data       = RtcVars->wiredCryptKey;
+  New[0].Size       = sizeof (RtcVars->wiredCryptKey);
+  New[0].Attributes = EFI_VARIABLE_BOOTSERVICE_ACCESS;
+  New[1].Name       = L"boot-signature";
+  New[1].Data       = RtcVars->booterSignature;
+  New[1].Size       = sizeof (RtcVars->booterSignature);
+  New[1].Attributes = EFI_VARIABLE_BOOTSERVICE_ACCESS;
+
+  Attempted = 0;
+  ZeroMem (Old, sizeof (Old));
+  for (Index = 0; Index < ARRAY_SIZE (New); ++Index) {
+    Old[Index].Name = New[Index].Name;
+    Status = GetVariable3 (Old[Index].Name, &gAppleBootVariableGuid, &Old[Index].Data, &Old[Index].Size, &Old[Index].Attributes);
+    if (Status == EFI_NOT_FOUND) {
+      Old[Index].Size       = 0;
+      Old[Index].Attributes = 0;
+    } else if (EFI_ERROR (Status)) {
+      goto Done;
+    }
   }
 
-  Status = gRT->SetVariable (
-                  L"boot-image-key",
-                  &gAppleBootVariableGuid,
-                  EFI_VARIABLE_BOOTSERVICE_ACCESS,
-                  sizeof (RtcVars->wiredCryptKey),
-                  RtcVars->wiredCryptKey
-                  );
-  if (!EFI_ERROR (Status)) {
-    Status = gRT->SetVariable (
-                    L"boot-signature",
-                    &gAppleBootVariableGuid,
-                    EFI_VARIABLE_BOOTSERVICE_ACCESS,
-                    sizeof (RtcVars->booterSignature),
-                    RtcVars->booterSignature
-                    );
+  for (Index = 0; Index < ARRAY_SIZE (New); ++Index) {
+    ++Attempted;
+    Status = InternalWriteVariable (&New[Index]);
     if (EFI_ERROR (Status)) {
-      RollbackStatus = gRT->SetVariable (
-                              L"boot-image-key",
-                              &gAppleBootVariableGuid,
-                              PreviousAttributes,
-                              PreviousSize,
-                              PreviousKey
-                              );
-      if (EFI_ERROR (RollbackStatus)) {
-        DEBUG ((DEBUG_ERROR, "OCB: Hibernate key rollback failed - %r (signature %r)\n", RollbackStatus, Status));
-        Status = RollbackStatus;
+      break;
+    }
+  }
+
+  if (!EFI_ERROR (Status)) {
+    // Recheck the first value after publishing the second.
+    Status = InternalVerifyVariable (&New[0]);
+  }
+
+  if (!EFI_ERROR (Status)) {
+    mHibernatePairInvalid = FALSE;
+  } else {
+    while (Attempted > 0) {
+      --Attempted;
+      if (EFI_ERROR (InternalVerifyVariable (&Old[Attempted]))) {
+        RestoreStatus = InternalWriteVariable (&Old[Attempted]);
+        if (EFI_ERROR (RestoreStatus)) {
+          mHibernatePairInvalid = TRUE;
+          DEBUG ((DEBUG_ERROR, "OCB: Hibernate rollback of %s failed - %r\n", Old[Attempted].Name, RestoreStatus));
+          Status = RestoreStatus;
+        }
+      }
+    }
+
+    if (mHibernatePairInvalid) {
+      // Also invalidate the firmware-visible commit marker for independent consumers.
+      RestoreStatus = gRT->SetVariable (L"boot-signature", &gAppleBootVariableGuid, 0, 0, NULL);
+      if (EFI_ERROR (RestoreStatus) && (RestoreStatus != EFI_NOT_FOUND)) {
+        DEBUG ((DEBUG_ERROR, "OCB: Cannot invalidate wake signature - %r\n", RestoreStatus));
       }
     }
   }
 
-  if (PreviousKey != NULL) {
-    SecureZeroMem (PreviousKey, PreviousSize);
-    FreePool (PreviousKey);
+Done:
+  for (Index = 0; Index < ARRAY_SIZE (Old); ++Index) {
+    if (Old[Index].Data != NULL) {
+      SecureZeroMem (Old[Index].Data, Old[Index].Size);
+      FreePool (Old[Index].Data);
+    }
   }
 
   return Status;
@@ -104,6 +192,7 @@ OcActivateHibernateWake (
   EFI_DEVICE_PATH_PROTOCOL  *BootImagePath;
   EFI_DEVICE_PATH_PROTOCOL  *RemainingPath;
   INTN                      NumPatchedNodes;
+  HIBERNATE_VARIABLE        BootImage;
 
   if (HibernateMask == HIBERNATE_MODE_NONE) {
     return EFI_INVALID_PARAMETER;
@@ -164,13 +253,11 @@ OcActivateHibernateWake (
           BootImagePath
           );
 
-        Status = gRT->SetVariable (
-                        L"boot-image",
-                        &gAppleBootVariableGuid,
-                        Attributes,
-                        Size,
-                        BootImagePath
-                        );
+        BootImage.Name       = L"boot-image";
+        BootImage.Attributes = Attributes;
+        BootImage.Size       = Size;
+        BootImage.Data       = BootImagePath;
+        Status               = InternalWriteVariable (&BootImage);
       }
 
       if (NumPatchedNodes >= 0) {
@@ -186,13 +273,12 @@ OcActivateHibernateWake (
 
     SecureZeroMem (BootImagePath, Size);
     FreePool (BootImagePath);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
   }
 
   DEBUG ((DEBUG_INFO, "OCB: boot-image is %u bytes - %r\n", (UINT32)Size, Status));
-
-  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
-    return Status;
-  }
 
   RtcRawVars = (UINT8 *)&RtcVars;
 
@@ -294,7 +380,9 @@ OcIsAppleHibernateWake (
                      NULL
                      );
 
-  if (Status == EFI_BUFFER_TOO_SMALL) {
+  if (!mHibernatePairInvalid && (Status == EFI_BUFFER_TOO_SMALL) &&
+      (ValueSize == sizeof (((AppleRTCHibernateVars *)0)->booterSignature)))
+  {
     ValueSize = 0;
     Status    = gRT->GetVariable (
                        L"boot-image-key",
@@ -304,22 +392,22 @@ OcIsAppleHibernateWake (
                        NULL
                        );
 
-    if (Status == EFI_BUFFER_TOO_SMALL) {
+    if ((Status == EFI_BUFFER_TOO_SMALL) && (ValueSize == sizeof (((AppleRTCHibernateVars *)0)->wiredCryptKey))) {
       return TRUE;
     }
-  } else {
-    ValueSize = 0;
-    Status    = gRT->GetVariable (
-                       L"boot-switch-vars",
-                       &gAppleBootVariableGuid,
-                       NULL,
-                       &ValueSize,
-                       NULL
-                       );
+  }
 
-    if (Status == EFI_BUFFER_TOO_SMALL) {
-      return TRUE;
-    }
+  ValueSize = 0;
+  Status    = gRT->GetVariable (
+                     L"boot-switch-vars",
+                     &gAppleBootVariableGuid,
+                     NULL,
+                     &ValueSize,
+                     NULL
+                     );
+
+  if (Status == EFI_BUFFER_TOO_SMALL) {
+    return TRUE;
   }
 
   return FALSE;

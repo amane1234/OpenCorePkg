@@ -42,14 +42,18 @@ SystemActionResetNvram (
   IN OUT          OC_PICKER_CONTEXT  *PickerContext
   )
 {
-  UINT8  ResetNVRam = 1;
+  EFI_STATUS  Status;
+  UINT8       ResetNVRam = 1;
 
   WaitForChime (PickerContext);
 
   //
-  // Does not return if legacy NVRAM protocol is present.
+  // Successful emulated storage cleanup restarts the system.
   //
-  OcResetLegacyNvram ();
+  Status = OcResetLegacyNvram ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   if (!mUseApple) {
     return OcResetNvram (mPreserveBoot);
@@ -58,13 +62,17 @@ SystemActionResetNvram (
   //
   // Any size, any value for this variable will cause a reset on supported firmware.
   //
-  gRT->SetVariable (
-         APPLE_RESET_NVRAM_VARIABLE_NAME,
-         &gAppleBootVariableGuid,
-         EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
-         sizeof (ResetNVRam),
-         &ResetNVRam
-         );
+  Status = gRT->SetVariable (
+                  APPLE_RESET_NVRAM_VARIABLE_NAME,
+                  &gAppleBootVariableGuid,
+                  EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS | EFI_VARIABLE_NON_VOLATILE,
+                  sizeof (ResetNVRam),
+                  &ResetNVRam
+                  );
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
 
   DirectResetCold ();
 

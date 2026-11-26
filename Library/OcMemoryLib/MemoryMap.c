@@ -248,6 +248,10 @@ OcGetCurrentMemoryMapAlloc (
     // This may be needed, because the pool memory may collide with the kernel.
     //
     if (TopMemory != NULL) {
+      if (Capacity > MAX_UINTN - EFI_PAGE_MASK) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+
       MemoryMapAlloc = *TopMemory;
       Pages          = EFI_SIZE_TO_PAGES (Capacity);
 

@@ -9,6 +9,9 @@ OpenCore Changelog
 - Fixed device property database import trusting NVRAM data without validation, losing one-shot overrides before the vendor database was saved, and leaking nodes on failure
 - Fixed memory map allocation retrying with a corrupted top address and accepting inconsistent descriptor sizes
 - Fixed variable scanning restarting from scratch on transient errors and not reporting failures to NVRAM saving
+- Fixed NVRAM reset and CleanNvram reporting success when variables could not be deleted, and rebooting after a failed emulated NVRAM reset
+- Fixed device property database updates leaving partially written NVRAM chunks and dropping the existing protocol when reinstalling failed
+- Fixed hibernate wake accepting a key or signature of the wrong size and an unverified `boot-image` rewrite
 
 #### v1.0.8
 - Fixed macrecovery utility on Windows, thx @pzhlkj6612

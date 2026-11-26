@@ -230,6 +230,10 @@ DeleteFile (
   EFI_STATUS  Status;
 
   Status = OcDeleteFile (Directory, FileName);
+  if (Status == EFI_WARN_DELETE_FAILURE) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     if (Status == EFI_NOT_FOUND) {
       Status = EFI_SUCCESS;

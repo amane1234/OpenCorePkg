@@ -27,6 +27,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/PrintLib.h>
+#include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/OcMiscLib.h>
@@ -612,6 +613,7 @@ InternalWalkProperties (
   UINT32                                    NameSize;
   UINT32                                    ValueSize;
   UINT8                                     *Name;
+  UINT8                                     *Character;
   CHAR16                                    *AlignedName;
   EFI_STATUS                                Status;
 
@@ -653,6 +655,12 @@ InternalWalkProperties (
           ((UINTN)(NodeEnd - Cursor) < sizeof (ValueSize)))
       {
         return EFI_COMPROMISED_DATA;
+      }
+
+      for (Character = Name; Character < Cursor - sizeof (CHAR16); Character += sizeof (CHAR16)) {
+        if (ReadUnaligned16 ((UINT16 *)Character) == 0) {
+          return EFI_COMPROMISED_DATA;
+        }
       }
 
       ValueSize = ReadUnaligned32 ((UINT32 *)Cursor);
@@ -874,6 +882,168 @@ STATIC EFI_DEVICE_PATH_PROPERTY_DATABASE_PROTOCOL  DppDbProtocolTemplate = {
   DppDbGetPropertyBuffer
 };
 
+typedef struct CHUNK_CHANGE_ CHUNK_CHANGE;
+
+struct CHUNK_CHANGE_ {
+  CHUNK_CHANGE  *Previous;
+  EFI_GUID      *Guid;
+  CHAR16        Name[64];
+  VOID          *Data;
+  UINTN         Size;
+  UINT32        Attributes;
+};
+
+STATIC
+EFI_STATUS
+InternalChangeChunk (
+  IN OUT CHUNK_CHANGE  **Changes,
+  IN EFI_GUID          *Guid,
+  IN UINT32            Index,
+  IN UINTN             Size,
+  IN UINT8             *Data OPTIONAL
+  )
+{
+  CHUNK_CHANGE  *Change;
+  EFI_STATUS    Status;
+  UINT32        Attributes;
+
+  Change = AllocateZeroPool (sizeof (*Change));
+  if (Change == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Change->Guid = Guid;
+  UnicodeSPrint (Change->Name, sizeof (Change->Name), L"%s%04x", APPLE_PATH_PROPERTIES_VARIABLE_NAME, Index);
+  Status = GetVariable3 (Change->Name, Guid, &Change->Data, &Change->Size, &Change->Attributes);
+  if ((Status == EFI_NOT_FOUND) && (Size != 0)) {
+    Change->Size       = 0;
+    Change->Attributes = 0;
+  } else if (EFI_ERROR (Status)) {
+    FreePool (Change);
+    return Status;
+  }
+
+  Attributes = Size == 0 ? 0 : EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS;
+  if ((Size != 0) && (Change->Size == Size) && (Attributes == Change->Attributes) &&
+      (CompareMem (Change->Data, Data, Size) == 0))
+  {
+    FreePool (Change->Data);
+    FreePool (Change);
+    return EFI_SUCCESS;
+  }
+
+  Status = gRT->SetVariable (Change->Name, Guid, Attributes, Size, Data);
+  if (EFI_ERROR (Status)) {
+    if (Change->Data != NULL) {
+      FreePool (Change->Data);
+    }
+
+    FreePool (Change);
+  } else {
+    Change->Previous = *Changes;
+    *Changes         = Change;
+  }
+
+  return Status;
+}
+
+STATIC
+VOID
+InternalFinishChunks (
+  IN CHUNK_CHANGE  *Change,
+  IN BOOLEAN       Rollback
+  )
+{
+  CHUNK_CHANGE  *Previous;
+  EFI_STATUS    Status;
+
+  while (Change != NULL) {
+    Previous = Change->Previous;
+    if (Rollback) {
+      Status = gRT->SetVariable (Change->Name, Change->Guid, Change->Attributes, Change->Size, Change->Data);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_ERROR, "OCDP: Could not restore %g:%s - %r\n", Change->Guid, Change->Name, Status));
+      }
+    }
+
+    if (Change->Data != NULL) {
+      FreePool (Change->Data);
+    }
+
+    FreePool (Change);
+    Change = Previous;
+  }
+}
+
+STATIC
+EFI_STATUS
+InternalPublishDatabase (
+  IN DEVICE_PATH_PROPERTY_DATA  *Database,
+  IN BOOLEAN                    Reinstall,
+  OUT BOOLEAN                   *InUse
+  )
+{
+  EFI_HANDLE  Handle;
+  EFI_HANDLE  *Handles;
+  VOID        **Original;
+  UINTN       Count;
+  UINTN       Index;
+  EFI_STATUS  Status;
+  EFI_STATUS  RestoreStatus;
+  EFI_GUID    *Guid;
+
+  *InUse = FALSE;
+  Guid   = &gEfiDevicePathPropertyDatabaseProtocolGuid;
+  Status = EFI_NOT_FOUND;
+  if (Reinstall) {
+    Status = gBS->LocateHandleBuffer (ByProtocol, Guid, NULL, &Count, &Handles);
+  }
+
+  if (Status == EFI_NOT_FOUND) {
+    Handle = NULL;
+    return gBS->InstallProtocolInterface (&Handle, Guid, EFI_NATIVE_INTERFACE, &Database->Protocol);
+  }
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((Count == 0) || (Count > MAX_UINTN / sizeof (*Original))) {
+    FreePool (Handles);
+    return EFI_DEVICE_ERROR;
+  }
+
+  Original = AllocatePool (Count * sizeof (*Original));
+  if (Original == NULL) {
+    FreePool (Handles);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  for (Index = 0; Index < Count; ++Index) {
+    Status = gBS->HandleProtocol (Handles[Index], Guid, &Original[Index]);
+    if (!EFI_ERROR (Status)) {
+      Status = gBS->ReinstallProtocolInterface (Handles[Index], Guid, Original[Index], &Database->Protocol);
+    }
+
+    if (EFI_ERROR (Status)) {
+      while (Index > 0) {
+        --Index;
+        RestoreStatus = gBS->ReinstallProtocolInterface (Handles[Index], Guid, &Database->Protocol, Original[Index]);
+        if (EFI_ERROR (RestoreStatus)) {
+          *InUse = TRUE;
+          DEBUG ((DEBUG_ERROR, "OCDP: Protocol restore failed - %r\n", RestoreStatus));
+        }
+      }
+
+      break;
+    }
+  }
+
+  FreePool (Original);
+  FreePool (Handles);
+  return Status;
+}
+
 EFI_DEVICE_PATH_PROPERTY_DATABASE_PROTOCOL *
 OcDevicePathPropertyInstallProtocol (
   IN BOOLEAN  Reinstall
@@ -888,19 +1058,12 @@ OcDevicePathPropertyInstallProtocol (
   UINTN                                       DataSize;
   UINT32                                      ImportedChunks;
   UINT32                                      VariableIndex;
-  CHAR16                                      IndexBuffer[5];
-  CHAR16                                      VariableName[64];
   UINTN                                       VariableSize;
-  UINT32                                      Attributes;
-  EFI_HANDLE                                  Handle;
+  CHUNK_CHANGE                                *Changes;
+  BOOLEAN                                     InUse;
 
-  if (Reinstall) {
-    Status = OcUninstallAllProtocolInstances (&gEfiDevicePathPropertyDatabaseProtocolGuid);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "OCDP: Uninstall failed - %r\n", Status));
-      return NULL;
-    }
-  } else {
+  Changes = NULL;
+  if (!Reinstall) {
     Status = gBS->LocateProtocol (
                     &gEfiDevicePathPropertyDatabaseProtocolGuid,
                     NULL,
@@ -983,117 +1146,70 @@ OcDevicePathPropertyInstallProtocol (
       }
 
       VariableIndex = 0;
-      Attributes    = (EFI_VARIABLE_NON_VOLATILE
-                       | EFI_VARIABLE_BOOTSERVICE_ACCESS
-                       | EFI_VARIABLE_RUNTIME_ACCESS);
-      BufferPtr = (UINT8 *)Buffer;
+      BufferPtr     = (UINT8 *)Buffer;
+      if (DataSize > APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM * APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE) {
+        Status = EFI_BAD_BUFFER_SIZE;
+      }
 
-      while (VariableIndex < APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM && DataSize > 0) {
-        UnicodeSPrint (
-          &IndexBuffer[0],
-          sizeof (IndexBuffer),
-          L"%04x",
-          VariableIndex
-          );
-
-        StrCpyS (VariableName, ARRAY_SIZE (VariableName), APPLE_PATH_PROPERTIES_VARIABLE_NAME);
-        StrCatS (VariableName, ARRAY_SIZE (VariableName), IndexBuffer);
-
-        VariableSize = MIN (
-                         DataSize,
-                         APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE
-                         );
-
-        Status = gRT->SetVariable (
-                        VariableName,
-                        &gAppleVendorVariableGuid,
-                        Attributes,
-                        VariableSize,
-                        BufferPtr
-                        );
-
-        if (EFI_ERROR (Status)) {
-          break;
-        }
-
+      while (!EFI_ERROR (Status) && (DataSize > 0)) {
+        VariableSize = MIN (DataSize, APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE);
+        Status = InternalChangeChunk (&Changes, &gAppleVendorVariableGuid, VariableIndex, VariableSize, BufferPtr);
         BufferPtr += VariableSize;
         DataSize  -= VariableSize;
         ++VariableIndex;
       }
 
       FreePool (Buffer);
-      if (EFI_ERROR (Status) || (DataSize != 0)) {
-        InternalFreeDatabase (DevicePathPropertyData);
-        return NULL;
-      }
-
-      while (!EFI_ERROR (Status) && VariableIndex < APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM) {
-        UnicodeSPrint (
-          &IndexBuffer[0],
-          sizeof (IndexBuffer),
-          L"%04x",
-          VariableIndex
-          );
-
-        StrCpyS (VariableName, ARRAY_SIZE (VariableName), APPLE_PATH_PROPERTIES_VARIABLE_NAME);
-        StrCatS (VariableName, ARRAY_SIZE (VariableName), IndexBuffer);
-
-        VariableSize = 0;
-        Status       = gRT->GetVariable (
-                              VariableName,
-                              &gAppleVendorVariableGuid,
-                              &Attributes,
-                              &VariableSize,
-                              NULL
-                              );
-
-        if (Status != EFI_BUFFER_TOO_SMALL) {
+      while (!EFI_ERROR (Status) && (VariableIndex < APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM)) {
+        Status = InternalChangeChunk (&Changes, &gAppleVendorVariableGuid, VariableIndex, 0, NULL);
+        if (Status == EFI_NOT_FOUND) {
           Status = EFI_SUCCESS;
           break;
         }
-
-        Status = gRT->SetVariable (
-                        VariableName,
-                        &gAppleVendorVariableGuid,
-                        Attributes,
-                        0,
-                        NULL
-                        );
 
         ++VariableIndex;
       }
 
       if (EFI_ERROR (Status)) {
-        InternalFreeDatabase (DevicePathPropertyData);
-        return NULL;
+        goto Rollback;
       }
     }
 
-    // Keep the boot overrides until the complete vendor database is saved.
-    for (VariableIndex = 0; VariableIndex < ImportedChunks; ++VariableIndex) {
-      UnicodeSPrint (VariableName, sizeof (VariableName), L"%s%04x", APPLE_PATH_PROPERTIES_VARIABLE_NAME, VariableIndex);
-      Status = gRT->SetVariable (VariableName, &gAppleBootVariableGuid, 0, 0, NULL);
+    while (ImportedChunks > 0) {
+      --ImportedChunks;
+      Status = InternalChangeChunk (&Changes, &gAppleBootVariableGuid, ImportedChunks, 0, NULL);
+      //
+      // An override that is already gone needs no deletion.
+      //
+      if (Status == EFI_NOT_FOUND) {
+        Status = EFI_SUCCESS;
+      }
+
       if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_WARN, "OCDP: Could not clear imported override %s - %r\n", VariableName, Status));
-        break;
+        goto Rollback;
       }
     }
 
     DevicePathPropertyData->Modified = FALSE;
   }
 
-  Handle = NULL;
-  Status = gBS->InstallProtocolInterface (
-                  &Handle,
-                  &gEfiDevicePathPropertyDatabaseProtocolGuid,
-                  EFI_NATIVE_INTERFACE,
-                  &DevicePathPropertyData->Protocol
-                  );
-
+  Status = InternalPublishDatabase (DevicePathPropertyData, Reinstall, &InUse);
   if (EFI_ERROR (Status)) {
-    InternalFreeDatabase (DevicePathPropertyData);
-    return NULL;
+    if (InUse) {
+      // A firmware handle still references the replacement after a failed restore.
+      InternalFinishChunks (Changes, TRUE);
+      return NULL;
+    }
+
+    goto Rollback;
   }
 
+  InternalFinishChunks (Changes, FALSE);
   return &DevicePathPropertyData->Protocol;
+
+Rollback:
+  DEBUG ((DEBUG_ERROR, "OCDP: Database update failed - %r\n", Status));
+  InternalFinishChunks (Changes, TRUE);
+  InternalFreeDatabase (DevicePathPropertyData);
+  return NULL;
 }
