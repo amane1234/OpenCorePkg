@@ -27,6 +27,65 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
+STATIC
+EFI_STATUS
+InternalPublishHibernateVars (
+  IN AppleRTCHibernateVars  *RtcVars
+  )
+{
+  EFI_STATUS  Status;
+  EFI_STATUS  RollbackStatus;
+  VOID        *PreviousKey;
+  UINTN       PreviousSize;
+  UINT32      PreviousAttributes;
+
+  PreviousKey = NULL;
+  Status      = GetVariable3 (L"boot-image-key", &gAppleBootVariableGuid, &PreviousKey, &PreviousSize, &PreviousAttributes);
+  if (Status == EFI_NOT_FOUND) {
+    PreviousSize       = 0;
+    PreviousAttributes = 0;
+  } else if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = gRT->SetVariable (
+                  L"boot-image-key",
+                  &gAppleBootVariableGuid,
+                  EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                  sizeof (RtcVars->wiredCryptKey),
+                  RtcVars->wiredCryptKey
+                  );
+  if (!EFI_ERROR (Status)) {
+    Status = gRT->SetVariable (
+                    L"boot-signature",
+                    &gAppleBootVariableGuid,
+                    EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                    sizeof (RtcVars->booterSignature),
+                    RtcVars->booterSignature
+                    );
+    if (EFI_ERROR (Status)) {
+      RollbackStatus = gRT->SetVariable (
+                              L"boot-image-key",
+                              &gAppleBootVariableGuid,
+                              PreviousAttributes,
+                              PreviousSize,
+                              PreviousKey
+                              );
+      if (EFI_ERROR (RollbackStatus)) {
+        DEBUG ((DEBUG_ERROR, "OCB: Hibernate key rollback failed - %r (signature %r)\n", RollbackStatus, Status));
+        Status = RollbackStatus;
+      }
+    }
+  }
+
+  if (PreviousKey != NULL) {
+    SecureZeroMem (PreviousKey, PreviousSize);
+    FreePool (PreviousKey);
+  }
+
+  return Status;
+}
+
 EFI_STATUS
 OcActivateHibernateWake (
   IN UINT32  HibernateMask
@@ -39,6 +98,7 @@ OcActivateHibernateWake (
   AppleRTCHibernateVars     RtcVars;
   BOOLEAN                   HasHibernateInfo;
   BOOLEAN                   HasHibernateInfoInRTC;
+  BOOLEAN                   HasNvramSource;
   UINT8                     Index;
   UINT8                     *RtcRawVars;
   EFI_DEVICE_PATH_PROTOCOL  *BootImagePath;
@@ -49,6 +109,7 @@ OcActivateHibernateWake (
     return EFI_INVALID_PARAMETER;
   }
 
+  HasNvramSource        = FALSE;
   HasHibernateInfo      = FALSE;
   HasHibernateInfoInRTC = FALSE;
 
@@ -64,6 +125,13 @@ OcActivateHibernateWake (
     FreePool (Value);
     DEBUG ((DEBUG_INFO, "OCB: Found legacy boot-switch-vars\n"));
     return EFI_SUCCESS;
+  }
+
+  //
+  // A failing boot-switch-vars read is no reason to stop: the RTC path exists for broken NVRAM.
+  //
+  if (Status != EFI_NOT_FOUND) {
+    DEBUG ((DEBUG_INFO, "OCB: Ignoring unreadable boot-switch-vars - %r\n", Status));
   }
 
   Status = GetVariable3 (
@@ -88,17 +156,13 @@ OcActivateHibernateWake (
                           &BootImagePath,
                           &RemainingPath
                           );
+      Size = GetDevicePathSize (BootImagePath);
       if (NumPatchedNodes > 0) {
         DebugPrintDevicePath (
           DEBUG_INFO,
           "OCB: boot-image post-fix",
           BootImagePath
           );
-
-        //
-        // Updated DevicePath may have different size.
-        //
-        Size = GetDevicePathSize (BootImagePath);
 
         Status = gRT->SetVariable (
                         L"boot-image",
@@ -125,6 +189,10 @@ OcActivateHibernateWake (
   }
 
   DEBUG ((DEBUG_INFO, "OCB: boot-image is %u bytes - %r\n", (UINT32)Size, Status));
+
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    return Status;
+  }
 
   RtcRawVars = (UINT8 *)&RtcVars;
 
@@ -167,46 +235,28 @@ OcActivateHibernateWake (
       (UINT32)Size
       ));
 
-    //
-    // Erase RTC variables in NVRAM.
-    //
     if (!EFI_ERROR (Status)) {
-      Status = gRT->SetVariable (
-                      L"IOHibernateRTCVariables",
-                      &gAppleBootVariableGuid,
-                      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
-                      0,
-                      NULL
-                      );
+      HasNvramSource = TRUE;
       SecureZeroMem (Value, Size);
       FreePool (Value);
+    } else if ((Status != EFI_NOT_FOUND) && !HasHibernateInfo) {
+      SecureZeroMem (&RtcVars, sizeof (RtcVars));
+      return Status;
     }
   }
 
-  //
-  // Convert RTC data to boot-key and boot-signature
-  //
+  Status = EFI_NOT_FOUND;
   if (HasHibernateInfo) {
-    gRT->SetVariable (
-           L"boot-image-key",
-           &gAppleBootVariableGuid,
-           EFI_VARIABLE_BOOTSERVICE_ACCESS,
-           sizeof (RtcVars.wiredCryptKey),
-           RtcVars.wiredCryptKey
-           );
-    gRT->SetVariable (
-           L"boot-signature",
-           &gAppleBootVariableGuid,
-           EFI_VARIABLE_BOOTSERVICE_ACCESS,
-           sizeof (RtcVars.booterSignature),
-           RtcVars.booterSignature
-           );
+    Status = InternalPublishHibernateVars (&RtcVars);
+    if (!EFI_ERROR (Status) && HasNvramSource) {
+      Status = gRT->SetVariable (L"IOHibernateRTCVariables", &gAppleBootVariableGuid, 0, 0, NULL);
+    }
   }
 
   //
   // Erase RTC memory similarly to AppleBds.
   //
-  if (HasHibernateInfoInRTC) {
+  if (!EFI_ERROR (Status) && HasHibernateInfoInRTC) {
     SecureZeroMem (RtcRawVars, sizeof (AppleRTCHibernateVars));
     RtcVars.signature[0] = 'D';
     RtcVars.signature[1] = 'E';
@@ -218,14 +268,8 @@ OcActivateHibernateWake (
     }
   }
 
-  //
-  // We have everything we need now.
-  //
-  if (HasHibernateInfo) {
-    return EFI_SUCCESS;
-  }
-
-  return EFI_NOT_FOUND;
+  SecureZeroMem (&RtcVars, sizeof (RtcVars));
+  return Status;
 }
 
 BOOLEAN

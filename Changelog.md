@@ -5,6 +5,10 @@ OpenCore Changelog
 - Added minor configuration sample improvements, thx @ilikesn0w
 - Fixed not detecting CD/DVD media type in boot picker leading to incorrect icon selection, thx @ilikesn0w
 - Fixed legacy IOHIDSystem kext linkage handling when injecting into prelinked kernel collections
+- Fixed hibernate wake erasing the RTC and NVRAM hibernation keys before `boot-image-key` and `boot-signature` were published, and leaving a partial key pair on failure
+- Fixed device property database import trusting NVRAM data without validation, losing one-shot overrides before the vendor database was saved, and leaking nodes on failure
+- Fixed memory map allocation retrying with a corrupted top address and accepting inconsistent descriptor sizes
+- Fixed variable scanning restarting from scratch on transient errors and not reporting failures to NVRAM saving
 
 #### v1.0.8
 - Fixed macrecovery utility on Windows, thx @pzhlkj6612

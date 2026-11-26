@@ -177,109 +177,119 @@ IsDeletableVariable (
   return FALSE;
 }
 
-VOID
+EFI_STATUS
 OcScanVariables (
   IN OC_PROCESS_VARIABLE  ProcessVariable,
   IN VOID                 *Context
   )
 {
-  EFI_GUID                    CurrentGuid;
+  EFI_GUID                    CursorGuid;
+  EFI_GUID                    NextGuid;
+  CHAR16                      *Cursor;
+  CHAR16                      *Next;
+  CHAR16                      *Swap;
+  UINTN                       CursorCapacity;
+  UINTN                       NextCapacity;
+  UINTN                       SwapCapacity;
+  UINTN                       NameSize;
+  UINTN                       Size;
   EFI_STATUS                  Status;
-  CHAR16                      *Buffer;
-  CHAR16                      *TmpBuffer;
-  UINTN                       BufferSize;
-  UINTN                       RequestedSize;
-  BOOLEAN                     Restart;
-  BOOLEAN                     CriticalFailure;
-  OC_PROCESS_VARIABLE_RESULT  ProcessResult;
+  BOOLEAN                     Retried;
+  OC_PROCESS_VARIABLE_RESULT  Result;
 
-  //
-  // Request 1024 byte buffer.
-  //
-  Buffer        = NULL;
-  BufferSize    = 0;
-  RequestedSize = 1024;
-
-  //
-  // Force starting from 0th GUID.
-  //
-  Restart = TRUE;
-
-  //
-  // Assume we have not failed yet.
-  // TODO: The reasoning behind the logic of CriticalFailure seems not entirely
-  // clear here, if anyone can add a note reminding? (Should be safe, but why 2
-  // failures, not 2 per variable? Or n? Also, was it ever meant to restart the
-  // scan entirely? These possible behaviours could be configured as params to
-  // OcScanVariables.)
-  //
-  CriticalFailure = FALSE;
-
-  do {
-    //
-    // Allocate new buffer if needed.
-    //
-    if (RequestedSize > BufferSize) {
-      TmpBuffer = AllocateZeroPool (RequestedSize);
-      if (TmpBuffer != NULL) {
-        if (Buffer != NULL) {
-          CopyMem (TmpBuffer, Buffer, BufferSize);
-          FreePool (Buffer);
-        }
-
-        Buffer     = TmpBuffer;
-        BufferSize = RequestedSize;
-      } else {
-        DEBUG ((
-          DEBUG_INFO,
-          "OCVAR: Failed to allocate variable name buffer of %u bytes\n",
-          (UINT32)RequestedSize
-          ));
-        break;
-      }
-    }
-
-    //
-    // To start the search variable name should be L"".
-    //
-    if (Restart) {
-      ZeroMem (&CurrentGuid, sizeof (CurrentGuid));
-      ZeroMem (Buffer, BufferSize);
-      Restart = FALSE;
-    }
-
-    //
-    // Always pass maximum variable name size to reduce reallocations.
-    //
-    RequestedSize = BufferSize;
-    Status        = gRT->GetNextVariableName (&RequestedSize, Buffer, &CurrentGuid);
-
-    if (!EFI_ERROR (Status)) {
-      ProcessResult = ProcessVariable (&CurrentGuid, Buffer, Context);
-      if (ProcessResult == OcProcessVariableAbort) {
-        break;
-      }
-
-      if (ProcessResult == OcProcessVariableRestart) {
-        Restart = TRUE;
-        continue;
-      }
-
-      ASSERT (ProcessResult == OcProcessVariableContinue);
-    } else if ((Status != EFI_BUFFER_TOO_SMALL) && (Status != EFI_NOT_FOUND)) {
-      if (!CriticalFailure) {
-        DEBUG ((DEBUG_INFO, "OCVAR: Unexpected error (%r), trying to rescan\n", Status));
-        CriticalFailure = TRUE;
-      } else {
-        DEBUG ((DEBUG_INFO, "OCVAR: Unexpected error (%r), aborting\n", Status));
-        break;
-      }
-    }
-  } while (Status != EFI_NOT_FOUND);
-
-  if (Buffer != NULL) {
-    FreePool (Buffer);
+  CursorCapacity = sizeof (CHAR16);
+  Cursor         = AllocateZeroPool (CursorCapacity);
+  if (Cursor == NULL) {
+    return EFI_OUT_OF_RESOURCES;
   }
+
+  NextCapacity = 0;
+  Next         = NULL;
+  NameSize     = sizeof (CHAR16);
+  Size         = 1024;
+  Retried      = FALSE;
+  ZeroMem (&CursorGuid, sizeof (CursorGuid));
+  for (;;) {
+    if (Size > NextCapacity) {
+      if (Next != NULL) {
+        FreePool (Next);
+      }
+
+      Next = AllocatePool (Size);
+      if (Next == NULL) {
+        Status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+
+      NextCapacity = Size;
+    }
+
+    // Firmware owns these output parameters only for this attempt.
+    CopyMem (Next, Cursor, NameSize);
+    NextGuid = CursorGuid;
+    Size     = NextCapacity;
+    Status   = gRT->GetNextVariableName (&Size, Next, &NextGuid);
+    if (Status == EFI_NOT_FOUND) {
+      Status = EFI_SUCCESS;
+      break;
+    }
+
+    if (Status == EFI_BUFFER_TOO_SMALL) {
+      if (Size <= NextCapacity) {
+        Status = EFI_DEVICE_ERROR;
+        break;
+      }
+
+      continue;
+    }
+
+    if (EFI_ERROR (Status)) {
+      if (Retried) {
+        break;
+      }
+
+      Retried = TRUE;
+      Size    = NextCapacity;
+      continue;
+    }
+
+    if ((Size > NextCapacity) || (Size < sizeof (CHAR16)) ||
+        (StrnLenS (Next, Size / sizeof (CHAR16)) == Size / sizeof (CHAR16)) || (Next[0] == 0))
+    {
+      Status = EFI_DEVICE_ERROR;
+      break;
+    }
+
+    NameSize = StrSize (Next);
+    Result   = ProcessVariable (&NextGuid, Next, Context);
+    if (Result == OcProcessVariableAbort) {
+      break;
+    }
+
+    Retried = FALSE;
+    if (Result == OcProcessVariableRestart) {
+      Cursor[0] = 0;
+      ZeroMem (&CursorGuid, sizeof (CursorGuid));
+      NameSize = sizeof (CHAR16);
+    } else {
+      Swap           = Cursor;
+      Cursor         = Next;
+      Next           = Swap;
+      SwapCapacity   = CursorCapacity;
+      CursorCapacity = NextCapacity;
+      NextCapacity   = SwapCapacity;
+      CursorGuid     = NextGuid;
+    }
+
+    Size = MAX (CursorCapacity, NextCapacity);
+  }
+
+  FreePool (Cursor);
+  if (Next != NULL) {
+    FreePool (Next);
+  }
+
+  return Status;
 }
 
 STATIC

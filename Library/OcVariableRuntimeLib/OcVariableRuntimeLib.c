@@ -473,8 +473,11 @@ SaveNvram (
       break;
     }
 
-    OcScanVariables (SerializeSectionVariables, &Context);
-    Status = Context.Status;
+    Status = OcScanVariables (SerializeSectionVariables, &Context);
+    if (!EFI_ERROR (Status)) {
+      Status = Context.Status;
+    }
+
     if (EFI_ERROR (Status)) {
       break;
     }

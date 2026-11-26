@@ -235,8 +235,10 @@ OC_PROCESS_VARIABLE_RESULT
 
   @param[in]     ProcessVariable    Function to apply.
   @param[in]     Context            Caller-provided context.
+
+  @return EFI_SUCCESS on completion or callback abort, otherwise the scan error.
 **/
-VOID
+EFI_STATUS
 OcScanVariables (
   IN OC_PROCESS_VARIABLE  ProcessVariable,
   IN VOID                 *Context

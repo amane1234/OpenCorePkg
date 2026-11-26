@@ -39,8 +39,14 @@ OcAllocatePagesFromTop (
   UINTN                  MapKey;
   UINTN                  DescriptorSize;
   UINT32                 DescriptorVersion;
-  EFI_MEMORY_DESCRIPTOR  *MemoryMapEnd;
+  EFI_PHYSICAL_ADDRESS   Candidate;
+  UINT64                 AvailablePages;
+  UINTN                  NumEntries;
   EFI_MEMORY_DESCRIPTOR  *Desc;
+
+  if ((Pages == 0) || ((CheckRange != NULL) && (Pages > (MAX_UINTN >> EFI_PAGE_SHIFT)))) {
+    return EFI_INVALID_PARAMETER;
+  }
 
   Status = OcGetCurrentMemoryMapAlloc (
              &MemoryMapSize,
@@ -58,46 +64,36 @@ OcAllocatePagesFromTop (
 
   Status = EFI_NOT_FOUND;
 
-  MemoryMapEnd = NEXT_MEMORY_DESCRIPTOR (MemoryMap, MemoryMapSize);
-  Desc         = PREV_MEMORY_DESCRIPTOR (MemoryMapEnd, DescriptorSize);
+  NumEntries = MemoryMapSize / DescriptorSize;
+  while (NumEntries > 0) {
+    --NumEntries;
+    Desc = NEXT_MEMORY_DESCRIPTOR (MemoryMap, NumEntries * DescriptorSize);
+    if ((Desc->Type != EfiConventionalMemory) || (Desc->PhysicalStart >= *Memory)) {
+      continue;
+    }
 
-  for ( ; Desc >= MemoryMap; Desc = PREV_MEMORY_DESCRIPTOR (Desc, DescriptorSize)) {
-    //
-    // We are looking for some free memory descriptor that contains enough
-    // space below the specified memory.
-    //
-    if ((Desc->Type == EfiConventionalMemory) && (Pages <= Desc->NumberOfPages) &&
-        (Desc->PhysicalStart + EFI_PAGES_TO_SIZE (Pages) <= *Memory))
-    {
-      //
-      // Free block found
-      //
-      if (Desc->PhysicalStart + EFI_PAGES_TO_SIZE (Desc->NumberOfPages) <= *Memory) {
-        //
-        // The whole block is under Memory: allocate from the top of the block
-        //
-        *Memory = Desc->PhysicalStart + EFI_PAGES_TO_SIZE (Desc->NumberOfPages - Pages);
-      } else {
-        //
-        // The block contains enough pages under Memory, but spans above it - allocate below Memory
-        //
-        *Memory = *Memory - EFI_PAGES_TO_SIZE (Pages);
-      }
+    AvailablePages = MIN (Desc->NumberOfPages, (*Memory - Desc->PhysicalStart) >> EFI_PAGE_SHIFT);
+    if (Pages > AvailablePages) {
+      continue;
+    }
 
-      //
-      // Ensure that the found block does not overlap with the restricted area.
-      //
-      if ((CheckRange != NULL) && CheckRange (*Memory, EFI_PAGES_TO_SIZE (Pages))) {
-        continue;
-      }
+    Candidate = Desc->PhysicalStart + EFI_PAGES_TO_SIZE (AvailablePages - Pages);
+    if ((CheckRange != NULL) && CheckRange (Candidate, EFI_PAGES_TO_SIZE (Pages))) {
+      continue;
+    }
 
-      Status = (AllocatePages != NULL ? AllocatePages : gBS->AllocatePages)(
-  AllocateAddress,
-  MemoryType,
-  Pages,
-  Memory
-  );
+    Status = (AllocatePages != NULL ? AllocatePages : gBS->AllocatePages)(
+               AllocateAddress,
+               MemoryType,
+               Pages,
+               &Candidate
+               );
+    if (!EFI_ERROR (Status)) {
+      *Memory = Candidate;
+      break;
+    }
 
+    if ((Status != EFI_NOT_FOUND) && (Status != EFI_OUT_OF_RESOURCES)) {
       break;
     }
   }
