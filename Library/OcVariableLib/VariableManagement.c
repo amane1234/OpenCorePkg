@@ -209,7 +209,7 @@ OcScanVariables (
   Size         = 1024;
   Retried      = FALSE;
   ZeroMem (&CursorGuid, sizeof (CursorGuid));
-  for (;;) {
+  for ( ; ;) {
     if (Size > NextCapacity) {
       if (Next != NULL) {
         FreePool (Next);
@@ -298,8 +298,8 @@ OcScanVariables (
 }
 
 typedef struct {
-  BOOLEAN     PreserveBoot;
-  EFI_STATUS  FirstError;
+  BOOLEAN       PreserveBoot;
+  EFI_STATUS    FirstError;
 } DELETE_CONTEXT;
 
 STATIC
@@ -552,8 +552,8 @@ OcDeleteVariables (
 
   DeleteContext.PreserveBoot = PreserveBoot;
   DeleteContext.FirstError   = EFI_SUCCESS;
-  ScanStatus = OcScanVariables (DeleteVariable, &DeleteContext);
-  Status     = EFI_SUCCESS;
+  ScanStatus                 = OcScanVariables (DeleteVariable, &DeleteContext);
+  Status                     = EFI_SUCCESS;
 
   if ((BootProtect & OC_BOOT_PROTECT_VARIABLE_BOOTSTRAP) != 0) {
     BootOptionIndex = 1;

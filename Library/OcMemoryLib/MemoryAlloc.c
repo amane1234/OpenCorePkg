@@ -70,7 +70,7 @@ OcAllocatePagesFromTop (
 
   NumEntries = MemoryMapSize / DescriptorSize;
   Ceiling    = *Memory;
-  for (;;) {
+  for ( ; ;) {
     Found = FALSE;
     Best  = 0;
     for (Index = 0; Index < NumEntries; ++Index) {
@@ -100,11 +100,11 @@ OcAllocatePagesFromTop (
     }
 
     Status = (AllocatePages != NULL ? AllocatePages : gBS->AllocatePages)(
-               AllocateAddress,
-               MemoryType,
-               Pages,
-               &Candidate
-               );
+  AllocateAddress,
+  MemoryType,
+  Pages,
+  &Candidate
+  );
     if (!EFI_ERROR (Status)) {
       *Memory = Candidate;
       break;

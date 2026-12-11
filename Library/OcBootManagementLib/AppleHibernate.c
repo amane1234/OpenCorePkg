@@ -30,10 +30,10 @@
 STATIC BOOLEAN  mHibernatePairInvalid;
 
 typedef struct {
-  CHAR16  *Name;
-  VOID    *Data;
-  UINTN   Size;
-  UINT32  Attributes;
+  CHAR16    *Name;
+  VOID      *Data;
+  UINTN     Size;
+  UINT32    Attributes;
 } HIBERNATE_VARIABLE;
 
 STATIC
@@ -117,7 +117,7 @@ InternalPublishHibernateVars (
   ZeroMem (Old, sizeof (Old));
   for (Index = 0; Index < ARRAY_SIZE (New); ++Index) {
     Old[Index].Name = New[Index].Name;
-    Status = GetVariable3 (Old[Index].Name, &gAppleBootVariableGuid, &Old[Index].Data, &Old[Index].Size, &Old[Index].Attributes);
+    Status          = GetVariable3 (Old[Index].Name, &gAppleBootVariableGuid, &Old[Index].Data, &Old[Index].Size, &Old[Index].Attributes);
     if (Status == EFI_NOT_FOUND) {
       Old[Index].Size       = 0;
       Old[Index].Attributes = 0;

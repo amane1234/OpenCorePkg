@@ -135,13 +135,13 @@ OcGetCurrentMemoryMap (
 
   *DescriptorSize = 0;
   *MemoryMapSize  = 0;
-  Status         = gBS->GetMemoryMap (
-                          MemoryMapSize,
-                          NULL,
-                          &MapKeyValue,
-                          DescriptorSize,
-                          &DescriptorVersionValue
-                          );
+  Status          = gBS->GetMemoryMap (
+                           MemoryMapSize,
+                           NULL,
+                           &MapKeyValue,
+                           DescriptorSize,
+                           &DescriptorVersionValue
+                           );
 
   if (Status != EFI_BUFFER_TOO_SMALL) {
     return NULL;
@@ -151,7 +151,8 @@ OcGetCurrentMemoryMap (
     SplitSize = 0;
     if ((IncludeSplitSpace && BaseOverflowMulUN (OcCountSplitDescriptors (), *DescriptorSize, &SplitSize)) ||
         BaseOverflowAddUN (SplitSize, MAX (*DescriptorSize, 1024U), &ExtraSize) ||
-        BaseOverflowAddUN (*MemoryMapSize, ExtraSize, &OriginalSize)) {
+        BaseOverflowAddUN (*MemoryMapSize, ExtraSize, &OriginalSize))
+    {
       return NULL;
     }
 
@@ -161,7 +162,7 @@ OcGetCurrentMemoryMap (
     }
 
     *MemoryMapSize = OriginalSize;
-    Status = gBS->GetMemoryMap (MemoryMapSize, MemoryMap, &MapKeyValue, DescriptorSize, &DescriptorVersionValue);
+    Status         = gBS->GetMemoryMap (MemoryMapSize, MemoryMap, &MapKeyValue, DescriptorSize, &DescriptorVersionValue);
     if (!EFI_ERROR (Status) && (*DescriptorSize >= sizeof (*MemoryMap)) &&
         (*MemoryMapSize <= OriginalSize) && ((*MemoryMapSize % *DescriptorSize) == 0) &&
         (OriginalSize - *MemoryMapSize >= SplitSize))
@@ -213,7 +214,7 @@ OcGetCurrentMemoryMapAlloc (
 
   *DescriptorSize = 0;
   *MemoryMapSize  = 0;
-  *MemoryMap     = NULL;
+  *MemoryMap      = NULL;
 
   if (GetMemoryMap == NULL) {
     GetMemoryMap = gBS->GetMemoryMap;
@@ -288,7 +289,7 @@ OcGetCurrentMemoryMapAlloc (
                );
 
     if (!EFI_ERROR (Status) && ((*DescriptorSize < sizeof (**MemoryMap)) ||
-        (*MemoryMapSize > Capacity) || ((*MemoryMapSize % *DescriptorSize) != 0)))
+                                (*MemoryMapSize > Capacity) || ((*MemoryMapSize % *DescriptorSize) != 0)))
     {
       Status = EFI_DEVICE_ERROR;
     }

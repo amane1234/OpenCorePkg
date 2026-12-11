@@ -516,7 +516,7 @@ DppDbGetPropertyBuffer (
     while (!IsNull (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties, Property)) {
       TotalSize += (UINT64)EFI_DEVICE_PATH_PROPERTY_FROM_LIST_ENTRY (Property)->Name->Size
                    + EFI_DEVICE_PATH_PROPERTY_FROM_LIST_ENTRY (Property)->Value->Size;
-      Property    = GetNextNode (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties, Property);
+      Property = GetNextNode (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties, Property);
     }
 
     TotalSize += sizeof (Header) + (UINT64)GetDevicePathSize (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->DevicePath);
@@ -718,6 +718,7 @@ InternalReadEfiVariableProperties (
   UINTN                            CurrentBufferSize;
   EFI_DEVICE_PATH_PROPERTY_BUFFER  *Buffer;
   UINT8                            *BufferPtr;
+
   if (ImportedChunks != NULL) {
     *ImportedChunks = 0;
   }
@@ -885,12 +886,12 @@ STATIC EFI_DEVICE_PATH_PROPERTY_DATABASE_PROTOCOL  DppDbProtocolTemplate = {
 typedef struct CHUNK_CHANGE_ CHUNK_CHANGE;
 
 struct CHUNK_CHANGE_ {
-  CHUNK_CHANGE  *Previous;
-  EFI_GUID      *Guid;
-  CHAR16        Name[64];
-  VOID          *Data;
-  UINTN         Size;
-  UINT32        Attributes;
+  CHUNK_CHANGE    *Previous;
+  EFI_GUID        *Guid;
+  CHAR16          Name[64];
+  VOID            *Data;
+  UINTN           Size;
+  UINT32          Attributes;
 };
 
 STATIC
@@ -1153,9 +1154,9 @@ OcDevicePathPropertyInstallProtocol (
 
       while (!EFI_ERROR (Status) && (DataSize > 0)) {
         VariableSize = MIN (DataSize, APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE);
-        Status = InternalChangeChunk (&Changes, &gAppleVendorVariableGuid, VariableIndex, VariableSize, BufferPtr);
-        BufferPtr += VariableSize;
-        DataSize  -= VariableSize;
+        Status       = InternalChangeChunk (&Changes, &gAppleVendorVariableGuid, VariableIndex, VariableSize, BufferPtr);
+        BufferPtr   += VariableSize;
+        DataSize    -= VariableSize;
         ++VariableIndex;
       }
 
