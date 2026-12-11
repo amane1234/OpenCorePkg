@@ -34,7 +34,7 @@ IsAsciiPrint (
   IN CHAR8  Char
   )
 {
-  return ((Char >= ' ') && (Char < '~'));
+  return ((Char >= ' ') && (Char <= '~'));
 }
 
 // IsAsciiAlpha

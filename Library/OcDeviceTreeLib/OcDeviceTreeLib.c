@@ -629,7 +629,7 @@ DTDeleteProperty (
           //
           // Delete Property.
           //
-          CopyMem (DeletePosition, DeletePosition + DeleteLength, DeviceTreeEnd - DeletePosition);
+          CopyMem (DeletePosition, DeletePosition + DeleteLength, DeviceTreeEnd - DeletePosition - DeleteLength);
           ZeroMem (DeviceTreeEnd - DeleteLength, DeleteLength);
 
           //
@@ -683,6 +683,10 @@ DTInsertProperty (
   DeviceTreeEnd  = (CHAR8 *)mDTRootNode + *mDTLength;
   InsertPosition = NULL;
 
+  if (AsciiStrLen (AddPropertyName) > DT_MAX_PROPERTY_NAME_LENGTH) {
+    return;
+  }
+
   if (!EFI_ERROR (DTLookupEntry (NULL, NodeName, &Node))) {
     if (!EFI_ERROR (DTCreatePropertyIterator (Node, PropIter))) {
       while (!EFI_ERROR (DTIterateProperties (PropIter, &DeviceTree))) {
@@ -690,6 +694,10 @@ DTInsertProperty (
         if (AsciiStrStr (InsertPosition, InsertPropertyName) != NULL) {
           break;
         }
+      }
+
+      if (InsertPosition == NULL) {
+        return;
       }
 
       if (InsertAfter) {

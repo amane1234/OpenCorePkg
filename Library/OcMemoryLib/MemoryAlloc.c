@@ -48,7 +48,7 @@ OcAllocatePagesFromTop (
   BOOLEAN                Found;
   EFI_MEMORY_DESCRIPTOR  *Desc;
 
-  if ((Pages == 0) || ((CheckRange != NULL) && (Pages > (MAX_UINTN >> EFI_PAGE_SHIFT)))) {
+  if ((Pages == 0) || (Pages > (MAX_UINTN >> EFI_PAGE_SHIFT))) {
     return EFI_INVALID_PARAMETER;
   }
 
