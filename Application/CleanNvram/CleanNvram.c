@@ -26,9 +26,15 @@ UefiMain (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
+  EFI_STATUS  Status;
+
   Print (L"NVRAM cleanup...\n");
 
-  OcDeleteVariables (FALSE);
+  Status = OcDeleteVariables (FALSE);
+  if (EFI_ERROR (Status)) {
+    Print (L"NVRAM cleanup failed: %r\n", Status);
+    return Status;
+  }
 
   Print (L"NVRAM cleanup completed, please reboot!\n");
 

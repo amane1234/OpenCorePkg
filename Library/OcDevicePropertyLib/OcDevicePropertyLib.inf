@@ -58,5 +58,6 @@
   MemoryAllocationLib
   PcdLib
   PrintLib
+  UefiLib
   UefiBootServicesTableLib
   UefiRuntimeServicesTableLib

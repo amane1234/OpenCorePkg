@@ -177,110 +177,130 @@ IsDeletableVariable (
   return FALSE;
 }
 
-VOID
+EFI_STATUS
 OcScanVariables (
   IN OC_PROCESS_VARIABLE  ProcessVariable,
   IN VOID                 *Context
   )
 {
-  EFI_GUID                    CurrentGuid;
+  EFI_GUID                    CursorGuid;
+  EFI_GUID                    NextGuid;
+  CHAR16                      *Cursor;
+  CHAR16                      *Next;
+  CHAR16                      *Swap;
+  UINTN                       CursorCapacity;
+  UINTN                       NextCapacity;
+  UINTN                       SwapCapacity;
+  UINTN                       NameSize;
+  UINTN                       Size;
   EFI_STATUS                  Status;
-  CHAR16                      *Buffer;
-  CHAR16                      *TmpBuffer;
-  UINTN                       BufferSize;
-  UINTN                       RequestedSize;
-  BOOLEAN                     Restart;
-  BOOLEAN                     CriticalFailure;
-  OC_PROCESS_VARIABLE_RESULT  ProcessResult;
+  BOOLEAN                     Retried;
+  OC_PROCESS_VARIABLE_RESULT  Result;
 
-  //
-  // Request 1024 byte buffer.
-  //
-  Buffer        = NULL;
-  BufferSize    = 0;
-  RequestedSize = 1024;
-
-  //
-  // Force starting from 0th GUID.
-  //
-  Restart = TRUE;
-
-  //
-  // Assume we have not failed yet.
-  // TODO: The reasoning behind the logic of CriticalFailure seems not entirely
-  // clear here, if anyone can add a note reminding? (Should be safe, but why 2
-  // failures, not 2 per variable? Or n? Also, was it ever meant to restart the
-  // scan entirely? These possible behaviours could be configured as params to
-  // OcScanVariables.)
-  //
-  CriticalFailure = FALSE;
-
-  do {
-    //
-    // Allocate new buffer if needed.
-    //
-    if (RequestedSize > BufferSize) {
-      TmpBuffer = AllocateZeroPool (RequestedSize);
-      if (TmpBuffer != NULL) {
-        if (Buffer != NULL) {
-          CopyMem (TmpBuffer, Buffer, BufferSize);
-          FreePool (Buffer);
-        }
-
-        Buffer     = TmpBuffer;
-        BufferSize = RequestedSize;
-      } else {
-        DEBUG ((
-          DEBUG_INFO,
-          "OCVAR: Failed to allocate variable name buffer of %u bytes\n",
-          (UINT32)RequestedSize
-          ));
-        break;
-      }
-    }
-
-    //
-    // To start the search variable name should be L"".
-    //
-    if (Restart) {
-      ZeroMem (&CurrentGuid, sizeof (CurrentGuid));
-      ZeroMem (Buffer, BufferSize);
-      Restart = FALSE;
-    }
-
-    //
-    // Always pass maximum variable name size to reduce reallocations.
-    //
-    RequestedSize = BufferSize;
-    Status        = gRT->GetNextVariableName (&RequestedSize, Buffer, &CurrentGuid);
-
-    if (!EFI_ERROR (Status)) {
-      ProcessResult = ProcessVariable (&CurrentGuid, Buffer, Context);
-      if (ProcessResult == OcProcessVariableAbort) {
-        break;
-      }
-
-      if (ProcessResult == OcProcessVariableRestart) {
-        Restart = TRUE;
-        continue;
-      }
-
-      ASSERT (ProcessResult == OcProcessVariableContinue);
-    } else if ((Status != EFI_BUFFER_TOO_SMALL) && (Status != EFI_NOT_FOUND)) {
-      if (!CriticalFailure) {
-        DEBUG ((DEBUG_INFO, "OCVAR: Unexpected error (%r), trying to rescan\n", Status));
-        CriticalFailure = TRUE;
-      } else {
-        DEBUG ((DEBUG_INFO, "OCVAR: Unexpected error (%r), aborting\n", Status));
-        break;
-      }
-    }
-  } while (Status != EFI_NOT_FOUND);
-
-  if (Buffer != NULL) {
-    FreePool (Buffer);
+  CursorCapacity = sizeof (CHAR16);
+  Cursor         = AllocateZeroPool (CursorCapacity);
+  if (Cursor == NULL) {
+    return EFI_OUT_OF_RESOURCES;
   }
+
+  NextCapacity = 0;
+  Next         = NULL;
+  NameSize     = sizeof (CHAR16);
+  Size         = 1024;
+  Retried      = FALSE;
+  ZeroMem (&CursorGuid, sizeof (CursorGuid));
+  for (;;) {
+    if (Size > NextCapacity) {
+      if (Next != NULL) {
+        FreePool (Next);
+      }
+
+      Next = AllocatePool (Size);
+      if (Next == NULL) {
+        Status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+
+      NextCapacity = Size;
+    }
+
+    // Firmware owns these output parameters only for this attempt.
+    CopyMem (Next, Cursor, NameSize);
+    NextGuid = CursorGuid;
+    Size     = NextCapacity;
+    Status   = gRT->GetNextVariableName (&Size, Next, &NextGuid);
+    if (Status == EFI_NOT_FOUND) {
+      Status = EFI_SUCCESS;
+      break;
+    }
+
+    if (Status == EFI_BUFFER_TOO_SMALL) {
+      if (Size <= NextCapacity) {
+        Status = EFI_DEVICE_ERROR;
+        break;
+      }
+
+      continue;
+    }
+
+    if (EFI_ERROR (Status)) {
+      if (Retried) {
+        break;
+      }
+
+      Retried = TRUE;
+      Size    = NextCapacity;
+      continue;
+    }
+
+    if ((Size > NextCapacity) || (Size < sizeof (CHAR16)) ||
+        (StrnLenS (Next, Size / sizeof (CHAR16)) == Size / sizeof (CHAR16)) || (Next[0] == 0))
+    {
+      Status = EFI_DEVICE_ERROR;
+      break;
+    }
+
+    if (CompareGuid (&CursorGuid, &NextGuid) && (StrCmp (Cursor, Next) == 0)) {
+      Status = EFI_DEVICE_ERROR;
+      break;
+    }
+
+    NameSize = StrSize (Next);
+    Result   = ProcessVariable (&NextGuid, Next, Context);
+    if (Result == OcProcessVariableAbort) {
+      break;
+    }
+
+    Retried = FALSE;
+    if (Result == OcProcessVariableRestart) {
+      Cursor[0] = 0;
+      ZeroMem (&CursorGuid, sizeof (CursorGuid));
+      NameSize = sizeof (CHAR16);
+    } else {
+      Swap           = Cursor;
+      Cursor         = Next;
+      Next           = Swap;
+      SwapCapacity   = CursorCapacity;
+      CursorCapacity = NextCapacity;
+      NextCapacity   = SwapCapacity;
+      CursorGuid     = NextGuid;
+    }
+
+    Size = MAX (CursorCapacity, NextCapacity);
+  }
+
+  FreePool (Cursor);
+  if (Next != NULL) {
+    FreePool (Next);
+  }
+
+  return Status;
 }
+
+typedef struct {
+  BOOLEAN     PreserveBoot;
+  EFI_STATUS  FirstError;
+} DELETE_CONTEXT;
 
 STATIC
 OC_PROCESS_VARIABLE_RESULT
@@ -291,19 +311,30 @@ DeleteVariable (
   IN VOID      *Context
   )
 {
-  EFI_STATUS  Status;
-  BOOLEAN     Restart;
-  BOOLEAN     *PreserveBoot;
+  EFI_STATUS      Status;
+  UINTN           Size;
+  BOOLEAN         Restart;
+  DELETE_CONTEXT  *DeleteContext;
 
   ASSERT (Guid != NULL);
   ASSERT (Name != NULL);
   ASSERT (Context != NULL);
 
-  PreserveBoot = Context;
-  Restart      = FALSE;
+  DeleteContext = Context;
+  Restart       = FALSE;
 
-  if (IsDeletableVariable (Name, Guid, *PreserveBoot)) {
+  if (IsDeletableVariable (Name, Guid, DeleteContext->PreserveBoot)) {
     Status = gRT->SetVariable (Name, Guid, 0, 0, NULL);
+    if (!EFI_ERROR (Status)) {
+      Size   = 0;
+      Status = gRT->GetVariable (Name, Guid, NULL, &Size, NULL);
+      if (Status == EFI_NOT_FOUND) {
+        Status = EFI_SUCCESS;
+      } else if (!EFI_ERROR (Status) || (Status == EFI_BUFFER_TOO_SMALL)) {
+        Status = EFI_DEVICE_ERROR;
+      }
+    }
+
     if (!EFI_ERROR (Status)) {
       DEBUG ((
         DEBUG_INFO,
@@ -316,7 +347,11 @@ DeleteVariable (
       // may produce unpredictable results, so we restart.
       //
       Restart = TRUE;
-    } else if ((Status == EFI_NOT_FOUND) || (Status == EFI_SECURITY_VIOLATION)) {
+    } else if ((Status == EFI_NOT_FOUND) || (Status == EFI_SECURITY_VIOLATION) || (Status == EFI_WRITE_PROTECTED)) {
+      //
+      // Firmware-protected variables (e.g. Apple secure boot ones on Macs) are expected to stay,
+      // they must not stop NVRAM reset.
+      //
       DEBUG ((
         DEBUG_INFO,
         "Deleting %g:%s... SKIP - %r\n",
@@ -325,6 +360,10 @@ DeleteVariable (
         Status
         ));
     } else {
+      if (!EFI_ERROR (DeleteContext->FirstError)) {
+        DeleteContext->FirstError = Status;
+      }
+
       DEBUG ((
         DEBUG_INFO,
         "Deleting %g:%s... FAIL - %r\n",
@@ -338,15 +377,6 @@ DeleteVariable (
   }
 
   return Restart ? OcProcessVariableRestart : OcProcessVariableContinue;
-}
-
-STATIC
-VOID
-DeleteVariables (
-  IN BOOLEAN  PreserveBoot
-  )
-{
-  OcScanVariables (DeleteVariable, &PreserveBoot);
 }
 
 STATIC
@@ -453,7 +483,7 @@ OcRestoreNvramProtection (
   }
 }
 
-VOID
+EFI_STATUS
 OcDeleteVariables (
   IN BOOLEAN  PreserveBoot
   )
@@ -465,6 +495,8 @@ OcDeleteVariables (
   VOID                          *BootOption;
   UINTN                         BootOptionSize;
   UINT16                        BootOptionIndex;
+  DELETE_CONTEXT                DeleteContext;
+  EFI_STATUS                    ScanStatus;
 
   DEBUG ((DEBUG_INFO, "OCVAR: NVRAM cleanup %d...\n", PreserveBoot));
 
@@ -485,7 +517,14 @@ OcDeleteVariables (
                              &BootProtectSize,
                              &BootProtect
                              );
+    //
+    // A missing or damaged marker must not block the cleanup that is meant to repair NVRAM.
+    //
     if (EFI_ERROR (Status) || (BootProtectSize != sizeof (BootProtect))) {
+      if (Status != EFI_NOT_FOUND) {
+        DEBUG ((DEBUG_INFO, "OCVAR: Ignoring unreadable boot protection marker - %r\n", Status));
+      }
+
       BootProtect = 0;
     }
   }
@@ -503,11 +542,18 @@ OcDeleteVariables (
         (UINT32)BootOptionSize
         ));
     } else {
+      //
+      // Nothing to preserve: clean up anyway, OpenCore recreates the bootstrap option.
+      //
+      DEBUG ((DEBUG_INFO, "OCVAR: No bootstrap option to preserve\n"));
       BootProtect = 0;
     }
   }
 
-  DeleteVariables (PreserveBoot);
+  DeleteContext.PreserveBoot = PreserveBoot;
+  DeleteContext.FirstError   = EFI_SUCCESS;
+  ScanStatus = OcScanVariables (DeleteVariable, &DeleteContext);
+  Status     = EFI_SUCCESS;
 
   if ((BootProtect & OC_BOOT_PROTECT_VARIABLE_BOOTSTRAP) != 0) {
     BootOptionIndex = 1;
@@ -533,6 +579,11 @@ OcDeleteVariables (
   }
 
   OcRestoreNvramProtection (FwRuntime);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  return EFI_ERROR (ScanStatus) ? ScanStatus : DeleteContext.FirstError;
 }
 
 EFI_STATUS
@@ -540,7 +591,13 @@ OcResetNvram (
   IN     BOOLEAN  PreserveBoot
   )
 {
-  OcDeleteVariables (PreserveBoot);
+  EFI_STATUS  Status;
+
+  Status = OcDeleteVariables (PreserveBoot);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   DirectResetCold ();
   return EFI_DEVICE_ERROR;
 }

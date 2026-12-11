@@ -112,6 +112,8 @@ OcDescToMemoryType (
   return Status;
 }
 
+#define OC_MEMORY_MAP_MAX_ATTEMPTS  8
+
 EFI_MEMORY_DESCRIPTOR *
 OcGetCurrentMemoryMap (
   OUT UINTN    *MemoryMapSize,
@@ -128,9 +130,11 @@ OcGetCurrentMemoryMap (
   UINTN                  OriginalSize;
   UINTN                  ExtraSize;
   UINT32                 DescriptorVersionValue;
-  BOOLEAN                Result;
+  UINTN                  Attempt;
+  UINTN                  SplitSize;
 
-  *MemoryMapSize = 0;
+  *DescriptorSize = 0;
+  *MemoryMapSize  = 0;
   Status         = gBS->GetMemoryMap (
                           MemoryMapSize,
                           NULL,
@@ -143,42 +147,35 @@ OcGetCurrentMemoryMap (
     return NULL;
   }
 
-  if (IncludeSplitSpace) {
-    ExtraSize = OcCountSplitDescriptors () * *DescriptorSize;
-  } else {
-    ExtraSize = 0;
-  }
+  for (Attempt = 0; Attempt < OC_MEMORY_MAP_MAX_ATTEMPTS; ++Attempt) {
+    SplitSize = 0;
+    if ((IncludeSplitSpace && BaseOverflowMulUN (OcCountSplitDescriptors (), *DescriptorSize, &SplitSize)) ||
+        BaseOverflowAddUN (SplitSize, MAX (*DescriptorSize, 1024U), &ExtraSize) ||
+        BaseOverflowAddUN (*MemoryMapSize, ExtraSize, &OriginalSize)) {
+      return NULL;
+    }
 
-  //
-  // Apple uses 1024 as constant, however it will grow by at least
-  // DescriptorSize.
-  //
-  Result = BaseOverflowAddUN (
-             *MemoryMapSize,
-             MAX (*DescriptorSize + ExtraSize, 1024 + ExtraSize),
-             MemoryMapSize
-             );
+    MemoryMap = AllocatePool (OriginalSize);
+    if (MemoryMap == NULL) {
+      return NULL;
+    }
 
-  if (Result) {
-    return NULL;
-  }
+    *MemoryMapSize = OriginalSize;
+    Status = gBS->GetMemoryMap (MemoryMapSize, MemoryMap, &MapKeyValue, DescriptorSize, &DescriptorVersionValue);
+    if (!EFI_ERROR (Status) && (*DescriptorSize >= sizeof (*MemoryMap)) &&
+        (*MemoryMapSize <= OriginalSize) && ((*MemoryMapSize % *DescriptorSize) == 0) &&
+        (OriginalSize - *MemoryMapSize >= SplitSize))
+    {
+      break;
+    }
 
-  OriginalSize = *MemoryMapSize;
-  MemoryMap    = AllocatePool (OriginalSize);
-  if (MemoryMap == NULL) {
-    return NULL;
-  }
-
-  Status = gBS->GetMemoryMap (
-                  MemoryMapSize,
-                  MemoryMap,
-                  &MapKeyValue,
-                  DescriptorSize,
-                  &DescriptorVersionValue
-                  );
-
-  if (EFI_ERROR (Status)) {
     FreePool (MemoryMap);
+    if (EFI_ERROR (Status) && (Status != EFI_BUFFER_TOO_SMALL)) {
+      return NULL;
+    }
+  }
+
+  if (Attempt == OC_MEMORY_MAP_MAX_ATTEMPTS) {
     return NULL;
   }
 
@@ -210,8 +207,12 @@ OcGetCurrentMemoryMapAlloc (
 {
   EFI_STATUS            Status;
   EFI_PHYSICAL_ADDRESS  MemoryMapAlloc;
+  UINTN                 Pages;
+  UINTN                 Capacity;
+  UINTN                 Attempt;
 
-  *MemoryMapSize = 0;
+  *DescriptorSize = 0;
+  *MemoryMapSize  = 0;
   *MemoryMap     = NULL;
 
   if (GetMemoryMap == NULL) {
@@ -228,26 +229,35 @@ OcGetCurrentMemoryMapAlloc (
 
   if (Status != EFI_BUFFER_TOO_SMALL) {
     DEBUG ((DEBUG_INFO, "OCMM: Insane GetMemoryMap %r\n", Status));
-    return Status;
+    return EFI_ERROR (Status) ? Status : EFI_DEVICE_ERROR;
   }
 
-  do {
+  Pages = 0;
+  for (Attempt = 0; Attempt < OC_MEMORY_MAP_MAX_ATTEMPTS; ++Attempt) {
     //
     // This is done because extra allocations may increase memory map size.
     //
-    *MemoryMapSize += 512;
+    if (BaseOverflowAddUN (*MemoryMapSize, MAX (*DescriptorSize, 512U), &Capacity)) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    *MemoryMapSize = Capacity;
 
     //
     // Requested to allocate from top via pages.
     // This may be needed, because the pool memory may collide with the kernel.
     //
     if (TopMemory != NULL) {
+      if (Capacity > MAX_UINTN - EFI_PAGE_MASK) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+
       MemoryMapAlloc = *TopMemory;
-      *TopMemory     = EFI_SIZE_TO_PAGES (*MemoryMapSize);
+      Pages          = EFI_SIZE_TO_PAGES (Capacity);
 
       Status = OcAllocatePagesFromTop (
                  EfiBootServicesData,
-                 (UINTN)*TopMemory,
+                 Pages,
                  &MemoryMapAlloc,
                  GetMemoryMap,
                  NULL,
@@ -277,11 +287,17 @@ OcGetCurrentMemoryMapAlloc (
                DescriptorVersion
                );
 
+    if (!EFI_ERROR (Status) && ((*DescriptorSize < sizeof (**MemoryMap)) ||
+        (*MemoryMapSize > Capacity) || ((*MemoryMapSize % *DescriptorSize) != 0)))
+    {
+      Status = EFI_DEVICE_ERROR;
+    }
+
     if (EFI_ERROR (Status)) {
       if (TopMemory != NULL) {
         gBS->FreePages (
                (EFI_PHYSICAL_ADDRESS)((UINTN)*MemoryMap),
-               (UINTN)*TopMemory
+               Pages
                );
       } else {
         FreePool (*MemoryMap);
@@ -289,7 +305,15 @@ OcGetCurrentMemoryMapAlloc (
 
       *MemoryMap = NULL;
     }
-  } while (Status == EFI_BUFFER_TOO_SMALL);
+
+    if (Status != EFI_BUFFER_TOO_SMALL) {
+      break;
+    }
+  }
+
+  if (!EFI_ERROR (Status) && (TopMemory != NULL)) {
+    *TopMemory = Pages;
+  }
 
   if (Status != EFI_SUCCESS) {
     DEBUG ((DEBUG_INFO, "OCMM: Failed to obtain memory map - %r\n", Status));

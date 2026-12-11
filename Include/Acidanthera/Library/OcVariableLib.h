@@ -196,9 +196,9 @@ OcRestoreNvramProtection (
   );
 
 /**
-  Perform NVRAM UEFI variable deletion.
+  Delete selected UEFI variables and report scan, deletion or bootstrap restoration errors.
 **/
-VOID
+EFI_STATUS
 OcDeleteVariables (
   IN BOOLEAN  PreserveBoot
   );
@@ -235,8 +235,10 @@ OC_PROCESS_VARIABLE_RESULT
 
   @param[in]     ProcessVariable    Function to apply.
   @param[in]     Context            Caller-provided context.
+
+  @return EFI_SUCCESS on completion or callback abort, otherwise the scan error.
 **/
-VOID
+EFI_STATUS
 OcScanVariables (
   IN OC_PROCESS_VARIABLE  ProcessVariable,
   IN VOID                 *Context
@@ -327,9 +329,10 @@ OcSaveLegacyNvram (
 
 /**
   Reset emulated NVRAM using installed protocol when present.
-  If protocol is present, does not return and restarts system.
+  Restart after successful emulated storage cleanup. Return EFI_SUCCESS if the
+  protocol is absent so the caller can use the native reset path.
 **/
-VOID
+EFI_STATUS
 EFIAPI
 OcResetLegacyNvram (
   VOID

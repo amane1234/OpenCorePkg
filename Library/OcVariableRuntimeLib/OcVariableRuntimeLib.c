@@ -230,6 +230,10 @@ DeleteFile (
   EFI_STATUS  Status;
 
   Status = OcDeleteFile (Directory, FileName);
+  if (Status == EFI_WARN_DELETE_FAILURE) {
+    return EFI_DEVICE_ERROR;
+  }
+
   if (EFI_ERROR (Status)) {
     if (Status == EFI_NOT_FOUND) {
       Status = EFI_SUCCESS;
@@ -473,8 +477,11 @@ SaveNvram (
       break;
     }
 
-    OcScanVariables (SerializeSectionVariables, &Context);
-    Status = Context.Status;
+    Status = OcScanVariables (SerializeSectionVariables, &Context);
+    if (!EFI_ERROR (Status)) {
+      Status = Context.Status;
+    }
+
     if (EFI_ERROR (Status)) {
       break;
     }

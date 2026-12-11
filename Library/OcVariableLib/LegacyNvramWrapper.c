@@ -142,7 +142,7 @@ OcSaveLegacyNvram (
   }
 }
 
-VOID
+EFI_STATUS
 EFIAPI
 OcResetLegacyNvram (
   VOID
@@ -153,7 +153,7 @@ OcResetLegacyNvram (
 
   Status = InternalLocateVariableRuntimeProtocol (&OcVariableRuntimeProtocol);
   if (EFI_ERROR (Status)) {
-    return;
+    return Status == EFI_NOT_FOUND ? EFI_SUCCESS : Status;
   }
 
   DEBUG ((DEBUG_INFO, "OCVAR: Resetting NVRAM storage...\n"));
@@ -162,9 +162,11 @@ OcResetLegacyNvram (
 
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_WARN, "OCVAR: Emulated NVRAM reset failed - %r\n", Status));
+    return Status;
   }
 
   DirectResetCold ();
+  return EFI_DEVICE_ERROR;
 }
 
 VOID

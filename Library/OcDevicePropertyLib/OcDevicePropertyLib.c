@@ -27,6 +27,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/PrintLib.h>
+#include <Library/UefiLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/OcMiscLib.h>
@@ -274,7 +275,7 @@ DppDbGetProperty (
   }
 
   PropertySize   = EFI_DEVICE_PATH_PROPERTY_VALUE_SIZE (Property);
-  BufferTooSmall = PropertySize > *Size;
+  BufferTooSmall = (PropertySize > *Size) || ((Value == NULL) && (PropertySize > 0));
   *Size          = PropertySize;
 
   if (!BufferTooSmall) {
@@ -317,81 +318,60 @@ DppDbSetProperty (
   EFI_DEVICE_PATH_PROPERTY       *Property;
   UINTN                          PropertyNameSize;
   UINTN                          PropertyValueSize;
-  EFI_DEVICE_PATH_PROPERTY_DATA  *PropertyName;
-  EFI_DEVICE_PATH_PROPERTY_DATA  *PropertyValue;
+  EFI_DEVICE_PATH_PROPERTY       *OldProperty;
+  BOOLEAN                        NewNode;
 
-  Database = PROPERTY_DATABASE_FROM_PROTOCOL (This);
-  Node     = InternalGetPropertyNode (Database, DevicePath);
-
-  if (Node == NULL) {
-    DevicePathSize = GetDevicePathSize (DevicePath);
-    Node           = AllocateZeroPool (sizeof (*Node) + DevicePathSize);
-
-    if (Node == NULL) {
-      return EFI_OUT_OF_RESOURCES;
-    }
-
-    Node->Hdr.Signature = EFI_DEVICE_PATH_PROPERTY_NODE_SIGNATURE;
-
-    InitializeListHead (&Node->Hdr.Properties);
-
-    CopyMem (
-      &Node->DevicePath,
-      DevicePath,
-      DevicePathSize
-      );
-
-    InsertTailList (&Database->Nodes, &Node->Hdr.Link);
-
-    Database->Modified = TRUE;
+  PropertyNameSize = StrSize (Name);
+  if ((PropertyNameSize > MAX_UINT32 - sizeof (*Property->Name)) ||
+      (Size > MAX_UINT32 - sizeof (*Property->Value)))
+  {
+    return EFI_BAD_BUFFER_SIZE;
   }
 
-  Property = InternalGetProperty (Node, Name);
+  PropertyNameSize += sizeof (*Property->Name);
+  PropertyValueSize = sizeof (*Property->Value) + Size;
+  Database          = PROPERTY_DATABASE_FROM_PROTOCOL (This);
+  Node              = InternalGetPropertyNode (Database, DevicePath);
+  NewNode           = Node == NULL;
+  OldProperty       = NewNode ? NULL : InternalGetProperty (Node, Name);
 
-  if (Property != NULL) {
-    if (  (Property->Value->Size == Size + sizeof (UINT32))
-       && (CompareMem (&Property->Value->Data[0], Value, Size) == 0))
-    {
-      return EFI_SUCCESS;
-    }
-
-    RemoveEntryList (&Property->Link);
-
-    --Node->Hdr.NumberOfProperties;
-
-    FreePool (Property->Name);
-    FreePool (Property->Value);
-    FreePool (Property);
+  if ((OldProperty != NULL) && (OldProperty->Value->Size == PropertyValueSize) &&
+      (CompareMem (OldProperty->Value->Data, Value, Size) == 0))
+  {
+    return EFI_SUCCESS;
   }
 
-  Database->Modified = TRUE;
-  Property           = AllocateZeroPool (sizeof (*Property));
-
+  Property = AllocateZeroPool (sizeof (*Property));
   if (Property == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
 
-  PropertyNameSize = sizeof (*PropertyName) + StrSize (Name);
-  PropertyName     = AllocateZeroPool (PropertyNameSize);
-  Property->Name   = PropertyName;
-  if (PropertyName == NULL) {
-    FreePool (Property);
-    return EFI_OUT_OF_RESOURCES;
+  Property->Name  = AllocatePool (PropertyNameSize);
+  Property->Value = AllocatePool (PropertyValueSize);
+  if ((Property->Name == NULL) || (Property->Value == NULL)) {
+    goto AllocationFailed;
   }
 
-  PropertyValueSize = sizeof (*PropertyValue) + Size;
-  PropertyValue     = AllocateZeroPool (PropertyValueSize);
-  Property->Value   = PropertyValue;
+  if (NewNode) {
+    DevicePathSize = GetDevicePathSize (DevicePath);
+    if (DevicePathSize > MAX_UINTN - sizeof (*Node)) {
+      goto AllocationFailed;
+    }
 
-  if (PropertyValue == NULL) {
-    FreePool (PropertyName);
-    FreePool (Property);
-    return EFI_OUT_OF_RESOURCES;
+    Node = AllocateZeroPool (sizeof (*Node) + DevicePathSize);
+    if (Node == NULL) {
+      goto AllocationFailed;
+    }
+
+    Node->Hdr.Signature = EFI_DEVICE_PATH_PROPERTY_NODE_SIGNATURE;
+    InitializeListHead (&Node->Hdr.Properties);
+    CopyMem (&Node->DevicePath, DevicePath, DevicePathSize);
+    InsertTailList (&Database->Nodes, &Node->Hdr.Link);
   }
 
   Property->Signature = EFI_DEVICE_PATH_PROPERTY_SIGNATURE;
 
-  CopyMem (&Property->Name->Data[0], Name, PropertyNameSize - sizeof (*PropertyName));
+  CopyMem (&Property->Name->Data[0], Name, PropertyNameSize - sizeof (*Property->Name));
   Property->Name->Size = (UINT32)PropertyNameSize;
 
   CopyMem (&Property->Value->Data[0], Value, Size);
@@ -399,9 +379,29 @@ DppDbSetProperty (
 
   InsertTailList (&Node->Hdr.Properties, &Property->Link);
 
-  ++Node->Hdr.NumberOfProperties;
+  if (OldProperty != NULL) {
+    RemoveEntryList (&OldProperty->Link);
+    FreePool (OldProperty->Name);
+    FreePool (OldProperty->Value);
+    FreePool (OldProperty);
+  } else {
+    ++Node->Hdr.NumberOfProperties;
+  }
 
+  Database->Modified = TRUE;
   return EFI_SUCCESS;
+
+AllocationFailed:
+  if (Property->Name != NULL) {
+    FreePool (Property->Name);
+  }
+
+  if (Property->Value != NULL) {
+    FreePool (Property->Value);
+  }
+
+  FreePool (Property);
+  return EFI_OUT_OF_RESOURCES;
 }
 
 // DppDbRemoveProperty
@@ -484,14 +484,16 @@ DppDbGetPropertyBuffer (
   IN OUT UINTN                                       *Size
   )
 {
-  LIST_ENTRY                            *Nodes;
-  LIST_ENTRY                            *NodeWalker;
-  UINTN                                 BufferSize;
-  LIST_ENTRY                            *Property;
-  UINT32                                NumberOfNodes;
-  EFI_DEVICE_PATH_PROPERTY_BUFFER_NODE  *BufferNode;
-  UINT8                                 *BufferPtr;
-  BOOLEAN                               BufferTooSmall;
+  LIST_ENTRY                                *Nodes;
+  LIST_ENTRY                                *NodeWalker;
+  UINTN                                     BufferSize;
+  LIST_ENTRY                                *Property;
+  UINT64                                    TotalSize;
+  UINT32                                    NumberOfNodes;
+  UINT8                                     *NodeStart;
+  EFI_DEVICE_PATH_PROPERTY_BUFFER_NODE_HDR  Header;
+  UINT8                                     *BufferPtr;
+  BOOLEAN                                   BufferTooSmall;
 
   Nodes = &(PROPERTY_DATABASE_FROM_PROTOCOL (This))->Nodes;
 
@@ -505,27 +507,32 @@ DppDbGetPropertyBuffer (
   }
 
   NodeWalker    = GetFirstNode (Nodes);
-  BufferSize    = sizeof (*Buffer);
+  TotalSize     = sizeof (*Buffer);
   NumberOfNodes = 0;
 
   while (!IsNull (Nodes, NodeWalker)) {
     Property = GetFirstNode (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties);
 
     while (!IsNull (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties, Property)) {
-      BufferSize += EFI_DEVICE_PATH_PROPERTY_SIZE (EFI_DEVICE_PATH_PROPERTY_FROM_LIST_ENTRY (Property));
+      TotalSize += (UINT64)EFI_DEVICE_PATH_PROPERTY_FROM_LIST_ENTRY (Property)->Name->Size
+                   + EFI_DEVICE_PATH_PROPERTY_FROM_LIST_ENTRY (Property)->Value->Size;
       Property    = GetNextNode (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties, Property);
     }
 
-    BufferSize += EFI_DEVICE_PATH_PROPERTY_NODE_SIZE (PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker));
+    TotalSize += sizeof (Header) + (UINT64)GetDevicePathSize (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->DevicePath);
+    if (TotalSize > MAX_UINT32) {
+      return EFI_BAD_BUFFER_SIZE;
+    }
 
     NodeWalker = GetNextNode (Nodes, NodeWalker);
 
     ++NumberOfNodes;
   }
 
+  BufferSize = (UINTN)TotalSize;
   DEBUG ((DEBUG_VERBOSE, "Saving to %p, given %u, requested %u\n", Buffer, (UINT32)*Size, (UINT32)BufferSize));
 
-  BufferTooSmall = *Size < BufferSize;
+  BufferTooSmall = (Buffer == NULL) || (*Size < BufferSize);
   *Size          = BufferSize;
   if (BufferTooSmall) {
     return EFI_BUFFER_TOO_SMALL;
@@ -537,23 +544,23 @@ DppDbGetPropertyBuffer (
 
   NodeWalker = GetFirstNode (Nodes);
 
-  BufferNode = &Buffer->Nodes[0];
+  NodeStart = (UINT8 *)Buffer->Nodes;
 
   while (!IsNull (Nodes, NodeWalker)) {
     BufferSize = GetDevicePathSize (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->DevicePath);
 
     CopyMem (
-      &BufferNode->DevicePath,
+      NodeStart + sizeof (Header),
       &PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->DevicePath,
       BufferSize
       );
 
-    BufferNode->Hdr.NumberOfProperties = (UINT32)PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.NumberOfProperties;
+    Header.NumberOfProperties = (UINT32)PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.NumberOfProperties;
 
     Property = GetFirstNode (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties);
 
-    BufferSize += sizeof (BufferNode->Hdr);
-    BufferPtr   = (UINT8 *)BufferNode + BufferSize;
+    BufferSize += sizeof (Header);
+    BufferPtr   = NodeStart + BufferSize;
 
     while (!IsNull (&PROPERTY_NODE_FROM_LIST_ENTRY (NodeWalker)->Hdr.Properties, Property)) {
       CopyMem (
@@ -576,10 +583,9 @@ DppDbGetPropertyBuffer (
                       );
     }
 
-    BufferNode->Hdr.Size = (UINT32)BufferSize;
-    BufferNode           = (EFI_DEVICE_PATH_PROPERTY_BUFFER_NODE *)(
-                                                                    (UINTN)BufferNode + BufferSize
-                                                                    );
+    Header.Size = (UINT32)BufferSize;
+    CopyMem (NodeStart, &Header, sizeof (Header));
+    NodeStart += BufferSize;
 
     NodeWalker = GetNextNode (Nodes, NodeWalker);
   }
@@ -587,32 +593,134 @@ DppDbGetPropertyBuffer (
   return EFI_SUCCESS;
 }
 
+//
+// A NULL database validates the complete stream before any properties are installed.
+//
+STATIC
+EFI_STATUS
+InternalWalkProperties (
+  IN EFI_DEVICE_PATH_PROPERTY_BUFFER  *Buffer,
+  IN DEVICE_PATH_PROPERTY_DATA        *Database OPTIONAL
+  )
+{
+  UINT8                                     *Cursor;
+  UINT8                                     *End;
+  UINT8                                     *NodeEnd;
+  EFI_DEVICE_PATH_PROPERTY_BUFFER_NODE_HDR  Header;
+  EFI_DEVICE_PATH_PROTOCOL                  *Path;
+  UINTN                                     NodeIndex;
+  UINTN                                     Index;
+  UINT32                                    NameSize;
+  UINT32                                    ValueSize;
+  UINT8                                     *Name;
+  UINT8                                     *Character;
+  CHAR16                                    *AlignedName;
+  EFI_STATUS                                Status;
+
+  Cursor = (UINT8 *)Buffer->Nodes;
+  End    = (UINT8 *)Buffer + Buffer->Size;
+  for (NodeIndex = 0; NodeIndex < Buffer->NumberOfNodes; ++NodeIndex) {
+    if ((UINTN)(End - Cursor) < sizeof (Header)) {
+      return EFI_COMPROMISED_DATA;
+    }
+
+    CopyMem (&Header, Cursor, sizeof (Header));
+    if ((Header.Size < sizeof (Header) + sizeof (*Path)) || (Header.Size > (UINTN)(End - Cursor))) {
+      return EFI_COMPROMISED_DATA;
+    }
+
+    NodeEnd = Cursor + Header.Size;
+    Cursor += sizeof (Header);
+    Path    = (EFI_DEVICE_PATH_PROTOCOL *)Cursor;
+    if (!IsDevicePathValid (Path, (UINTN)(NodeEnd - Cursor))) {
+      return EFI_COMPROMISED_DATA;
+    }
+
+    Cursor += GetDevicePathSize (Path);
+    for (Index = 0; Index < Header.NumberOfProperties; ++Index) {
+      if ((UINTN)(NodeEnd - Cursor) < sizeof (NameSize)) {
+        return EFI_COMPROMISED_DATA;
+      }
+
+      NameSize = ReadUnaligned32 ((UINT32 *)Cursor);
+      if ((NameSize < sizeof (NameSize) + sizeof (CHAR16)) || ((NameSize & 1) != 0) ||
+          (NameSize > (UINTN)(NodeEnd - Cursor)))
+      {
+        return EFI_COMPROMISED_DATA;
+      }
+
+      Name    = Cursor + sizeof (NameSize);
+      Cursor += NameSize;
+      if ((ReadUnaligned16 ((UINT16 *)(Cursor - sizeof (CHAR16))) != 0) ||
+          ((UINTN)(NodeEnd - Cursor) < sizeof (ValueSize)))
+      {
+        return EFI_COMPROMISED_DATA;
+      }
+
+      for (Character = Name; Character < Cursor - sizeof (CHAR16); Character += sizeof (CHAR16)) {
+        if (ReadUnaligned16 ((UINT16 *)Character) == 0) {
+          return EFI_COMPROMISED_DATA;
+        }
+      }
+
+      ValueSize = ReadUnaligned32 ((UINT32 *)Cursor);
+      if ((ValueSize < sizeof (ValueSize)) || (ValueSize > (UINTN)(NodeEnd - Cursor))) {
+        return EFI_COMPROMISED_DATA;
+      }
+
+      if (Database != NULL) {
+        AlignedName = AllocateCopyPool (NameSize - sizeof (NameSize), Name);
+        if (AlignedName == NULL) {
+          return EFI_OUT_OF_RESOURCES;
+        }
+
+        Status = Database->Protocol.SetProperty (
+                                      &Database->Protocol,
+                                      Path,
+                                      AlignedName,
+                                      Cursor + sizeof (ValueSize),
+                                      ValueSize - sizeof (ValueSize)
+                                      );
+        FreePool (AlignedName);
+        if (EFI_ERROR (Status)) {
+          return Status;
+        }
+      }
+
+      Cursor += ValueSize;
+    }
+
+    if (Cursor != NodeEnd) {
+      return EFI_COMPROMISED_DATA;
+    }
+  }
+
+  return Cursor == End ? EFI_SUCCESS : EFI_COMPROMISED_DATA;
+}
+
 // InternalReadEfiVariableProperties
 STATIC
 EFI_STATUS
 InternalReadEfiVariableProperties (
   IN EFI_GUID                   *VendorGuid,
-  IN BOOLEAN                    DeleteVariables,
+  OUT UINT32                    *ImportedChunks OPTIONAL,
   IN DEVICE_PATH_PROPERTY_DATA  *DevicePathPropertyData
   )
 {
   EFI_STATUS  Status;
 
-  CHAR16                                IndexBuffer[5];
-  UINT32                                NumberOfVariables;
-  UINT32                                VariableIndex;
-  CHAR16                                VariableName[64];
-  UINTN                                 DataSize;
-  UINTN                                 BufferSize;
-  UINTN                                 CurrentBufferSize;
-  EFI_DEVICE_PATH_PROPERTY_BUFFER       *Buffer;
-  UINT8                                 *BufferPtr;
-  EFI_DEVICE_PATH_PROPERTY_BUFFER_NODE  *BufferNode;
-  UINTN                                 NodeIndex;
-  UINTN                                 Index;
-  EFI_DEVICE_PATH_PROPERTY_DATA         *NameData;
-  EFI_DEVICE_PATH_PROPERTY_DATA         *ValueData;
-  UINT32                                Attributes;
+  CHAR16                           IndexBuffer[5];
+  UINT32                           NumberOfVariables;
+  UINT32                           VariableIndex;
+  CHAR16                           VariableName[64];
+  UINTN                            DataSize;
+  UINTN                            BufferSize;
+  UINTN                            CurrentBufferSize;
+  EFI_DEVICE_PATH_PROPERTY_BUFFER  *Buffer;
+  UINT8                            *BufferPtr;
+  if (ImportedChunks != NULL) {
+    *ImportedChunks = 0;
+  }
 
   NumberOfVariables = 0;
   BufferSize        = 0;
@@ -638,6 +746,14 @@ InternalReadEfiVariableProperties (
                       NULL
                       );
 
+    if (Status == EFI_NOT_FOUND) {
+      break;
+    }
+
+    if (Status != EFI_BUFFER_TOO_SMALL) {
+      return EFI_ERROR (Status) ? Status : EFI_COMPROMISED_DATA;
+    }
+
     ++NumberOfVariables;
     if (BaseOverflowAddUN (BufferSize, DataSize, &BufferSize)) {
       //
@@ -653,9 +769,13 @@ InternalReadEfiVariableProperties (
   }
 
   //
-  // Discard low size with forced approval.
+  // Discard low size with forced approval. One-shot overrides are still consumed.
   //
   if (BufferSize < sizeof (EFI_DEVICE_PATH_PROPERTY_BUFFER)) {
+    if (ImportedChunks != NULL) {
+      *ImportedChunks = NumberOfVariables;
+    }
+
     return EFI_SUCCESS;
   }
 
@@ -683,7 +803,7 @@ InternalReadEfiVariableProperties (
     Status   = gRT->GetVariable (
                       VariableName,
                       VendorGuid,
-                      &Attributes,
+                      NULL,
                       &DataSize,
                       BufferPtr
                       );
@@ -692,12 +812,9 @@ InternalReadEfiVariableProperties (
       break;
     }
 
-    if (DeleteVariables) {
-      Status = gRT->SetVariable (VariableName, VendorGuid, Attributes, 0, NULL);
-
-      if (EFI_ERROR (Status)) {
-        break;
-      }
+    if (DataSize > CurrentBufferSize) {
+      Status = EFI_BAD_BUFFER_SIZE;
+      break;
     }
 
     BufferPtr         += DataSize;
@@ -705,74 +822,56 @@ InternalReadEfiVariableProperties (
   }
 
   //
-  // Force success on format mismatch, this slightly differs from Apple implementation,
-  // where variable read failure results in error unless EFI_NOT_FOUND.
+  // Every chunk was read: one-shot overrides are consumed after the vendor database is saved, also when
+  // their content is unusable (as Apple deletes them while reading). A read error keeps them.
   //
-  if (  (Buffer->Size != BufferSize)
-     || (Buffer->Version != EFI_DEVICE_PATH_PROPERTY_DATABASE_VERSION)
-     || (Buffer->NumberOfNodes == 0))
+  if (!EFI_ERROR (Status) && (ImportedChunks != NULL)) {
+    *ImportedChunks = NumberOfVariables;
+  }
+
+  if (!EFI_ERROR (Status) && (CurrentBufferSize == 0) &&
+      (Buffer->Size == BufferSize) && (Buffer->Version == EFI_DEVICE_PATH_PROPERTY_DATABASE_VERSION))
   {
-    FreePool (Buffer);
-    return EFI_SUCCESS;
-  }
-
-  if (EFI_ERROR (Status)) {
-    FreePool (Buffer);
-    return Status;
-  }
-
-  //
-  // TODO: while this does not seem exploitable, we should sanity check the input data.
-  //
-
-  BufferNode = &Buffer->Nodes[0];
-  for (NodeIndex = 0; NodeIndex < Buffer->NumberOfNodes; ++NodeIndex) {
-    DataSize = GetDevicePathSize (&BufferNode->DevicePath);
-
-    if (BufferNode->Hdr.NumberOfProperties > 0) {
-      NameData = (EFI_DEVICE_PATH_PROPERTY_DATA *)(
-                                                   (UINTN)BufferNode + DataSize + sizeof (*Buffer)
-                                                   );
-
-      ValueData = (EFI_DEVICE_PATH_PROPERTY_DATA *)(
-                                                    (UINTN)NameData + NameData->Size
-                                                    );
-
-      for (Index = 0; Index < BufferNode->Hdr.NumberOfProperties; ++Index) {
-        //
-        // Apple implementation does check for an error here, and returns failure
-        // if all the writes failed. This is illogical, so we just ignore it.
-        //
-        DevicePathPropertyData->Protocol.SetProperty (
-                                           &DevicePathPropertyData->Protocol,
-                                           &BufferNode->DevicePath,
-                                           (CHAR16 *)&NameData->Data,
-                                           (VOID *)&ValueData->Data,
-                                           (UINTN)(
-                                                   ValueData->Size
-                                                   - sizeof (ValueData->Size)
-                                                   )
-                                           );
-
-        NameData = (EFI_DEVICE_PATH_PROPERTY_DATA *)(
-                                                     (UINTN)ValueData + ValueData->Size
-                                                     );
-
-        ValueData =
-          (EFI_DEVICE_PATH_PROPERTY_DATA *)(
-                                            (UINTN)ValueData + ValueData->Size + NameData->Size
-                                            );
-      }
+    Status = InternalWalkProperties (Buffer, NULL);
+    if (Status == EFI_COMPROMISED_DATA) {
+      FreePool (Buffer);
+      return EFI_SUCCESS;
     }
 
-    BufferNode = (EFI_DEVICE_PATH_PROPERTY_BUFFER_NODE *)(
-                                                          (UINTN)BufferNode + (UINTN)BufferNode->Hdr.Size
-                                                          );
+    Status = InternalWalkProperties (Buffer, DevicePathPropertyData);
+    if (EFI_ERROR (Status) && (ImportedChunks != NULL)) {
+      *ImportedChunks = 0;
+    }
   }
 
   FreePool (Buffer);
+  return Status;
+}
 
-  return EFI_SUCCESS;
+STATIC
+VOID
+InternalFreeDatabase (
+  IN DEVICE_PATH_PROPERTY_DATA  *Database
+  )
+{
+  EFI_DEVICE_PATH_PROPERTY_NODE  *Node;
+  EFI_DEVICE_PATH_PROPERTY       *Property;
+
+  while (!IsListEmpty (&Database->Nodes)) {
+    Node = PROPERTY_NODE_FROM_LIST_ENTRY (GetFirstNode (&Database->Nodes));
+    RemoveEntryList (&Node->Hdr.Link);
+    while (!IsListEmpty (&Node->Hdr.Properties)) {
+      Property = EFI_DEVICE_PATH_PROPERTY_FROM_LIST_ENTRY (GetFirstNode (&Node->Hdr.Properties));
+      RemoveEntryList (&Property->Link);
+      FreePool (Property->Name);
+      FreePool (Property->Value);
+      FreePool (Property);
+    }
+
+    FreePool (Node);
+  }
+
+  FreePool (Database);
 }
 
 STATIC EFI_DEVICE_PATH_PROPERTY_DATABASE_PROTOCOL  DppDbProtocolTemplate = {
@@ -782,6 +881,168 @@ STATIC EFI_DEVICE_PATH_PROPERTY_DATABASE_PROTOCOL  DppDbProtocolTemplate = {
   DppDbRemoveProperty,
   DppDbGetPropertyBuffer
 };
+
+typedef struct CHUNK_CHANGE_ CHUNK_CHANGE;
+
+struct CHUNK_CHANGE_ {
+  CHUNK_CHANGE  *Previous;
+  EFI_GUID      *Guid;
+  CHAR16        Name[64];
+  VOID          *Data;
+  UINTN         Size;
+  UINT32        Attributes;
+};
+
+STATIC
+EFI_STATUS
+InternalChangeChunk (
+  IN OUT CHUNK_CHANGE  **Changes,
+  IN EFI_GUID          *Guid,
+  IN UINT32            Index,
+  IN UINTN             Size,
+  IN UINT8             *Data OPTIONAL
+  )
+{
+  CHUNK_CHANGE  *Change;
+  EFI_STATUS    Status;
+  UINT32        Attributes;
+
+  Change = AllocateZeroPool (sizeof (*Change));
+  if (Change == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Change->Guid = Guid;
+  UnicodeSPrint (Change->Name, sizeof (Change->Name), L"%s%04x", APPLE_PATH_PROPERTIES_VARIABLE_NAME, Index);
+  Status = GetVariable3 (Change->Name, Guid, &Change->Data, &Change->Size, &Change->Attributes);
+  if ((Status == EFI_NOT_FOUND) && (Size != 0)) {
+    Change->Size       = 0;
+    Change->Attributes = 0;
+  } else if (EFI_ERROR (Status)) {
+    FreePool (Change);
+    return Status;
+  }
+
+  Attributes = Size == 0 ? 0 : EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS;
+  if ((Size != 0) && (Change->Size == Size) && (Attributes == Change->Attributes) &&
+      (CompareMem (Change->Data, Data, Size) == 0))
+  {
+    FreePool (Change->Data);
+    FreePool (Change);
+    return EFI_SUCCESS;
+  }
+
+  Status = gRT->SetVariable (Change->Name, Guid, Attributes, Size, Data);
+  if (EFI_ERROR (Status)) {
+    if (Change->Data != NULL) {
+      FreePool (Change->Data);
+    }
+
+    FreePool (Change);
+  } else {
+    Change->Previous = *Changes;
+    *Changes         = Change;
+  }
+
+  return Status;
+}
+
+STATIC
+VOID
+InternalFinishChunks (
+  IN CHUNK_CHANGE  *Change,
+  IN BOOLEAN       Rollback
+  )
+{
+  CHUNK_CHANGE  *Previous;
+  EFI_STATUS    Status;
+
+  while (Change != NULL) {
+    Previous = Change->Previous;
+    if (Rollback) {
+      Status = gRT->SetVariable (Change->Name, Change->Guid, Change->Attributes, Change->Size, Change->Data);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_ERROR, "OCDP: Could not restore %g:%s - %r\n", Change->Guid, Change->Name, Status));
+      }
+    }
+
+    if (Change->Data != NULL) {
+      FreePool (Change->Data);
+    }
+
+    FreePool (Change);
+    Change = Previous;
+  }
+}
+
+STATIC
+EFI_STATUS
+InternalPublishDatabase (
+  IN DEVICE_PATH_PROPERTY_DATA  *Database,
+  IN BOOLEAN                    Reinstall,
+  OUT BOOLEAN                   *InUse
+  )
+{
+  EFI_HANDLE  Handle;
+  EFI_HANDLE  *Handles;
+  VOID        **Original;
+  UINTN       Count;
+  UINTN       Index;
+  EFI_STATUS  Status;
+  EFI_STATUS  RestoreStatus;
+  EFI_GUID    *Guid;
+
+  *InUse = FALSE;
+  Guid   = &gEfiDevicePathPropertyDatabaseProtocolGuid;
+  Status = EFI_NOT_FOUND;
+  if (Reinstall) {
+    Status = gBS->LocateHandleBuffer (ByProtocol, Guid, NULL, &Count, &Handles);
+  }
+
+  if (Status == EFI_NOT_FOUND) {
+    Handle = NULL;
+    return gBS->InstallProtocolInterface (&Handle, Guid, EFI_NATIVE_INTERFACE, &Database->Protocol);
+  }
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((Count == 0) || (Count > MAX_UINTN / sizeof (*Original))) {
+    FreePool (Handles);
+    return EFI_DEVICE_ERROR;
+  }
+
+  Original = AllocatePool (Count * sizeof (*Original));
+  if (Original == NULL) {
+    FreePool (Handles);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  for (Index = 0; Index < Count; ++Index) {
+    Status = gBS->HandleProtocol (Handles[Index], Guid, &Original[Index]);
+    if (!EFI_ERROR (Status)) {
+      Status = gBS->ReinstallProtocolInterface (Handles[Index], Guid, Original[Index], &Database->Protocol);
+    }
+
+    if (EFI_ERROR (Status)) {
+      while (Index > 0) {
+        --Index;
+        RestoreStatus = gBS->ReinstallProtocolInterface (Handles[Index], Guid, &Database->Protocol, Original[Index]);
+        if (EFI_ERROR (RestoreStatus)) {
+          *InUse = TRUE;
+          DEBUG ((DEBUG_ERROR, "OCDP: Protocol restore failed - %r\n", RestoreStatus));
+        }
+      }
+
+      break;
+    }
+  }
+
+  FreePool (Original);
+  FreePool (Handles);
+  return Status;
+}
 
 EFI_DEVICE_PATH_PROPERTY_DATABASE_PROTOCOL *
 OcDevicePathPropertyInstallProtocol (
@@ -795,20 +1056,14 @@ OcDevicePathPropertyInstallProtocol (
   UINT8                                       *BufferPtr;
   DEVICE_PATH_PROPERTY_DATA                   *DevicePathPropertyData;
   UINTN                                       DataSize;
+  UINT32                                      ImportedChunks;
   UINT32                                      VariableIndex;
-  CHAR16                                      IndexBuffer[5];
-  CHAR16                                      VariableName[64];
   UINTN                                       VariableSize;
-  UINT32                                      Attributes;
-  EFI_HANDLE                                  Handle;
+  CHUNK_CHANGE                                *Changes;
+  BOOLEAN                                     InUse;
 
-  if (Reinstall) {
-    Status = OcUninstallAllProtocolInstances (&gEfiDevicePathPropertyDatabaseProtocolGuid);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "OCDP: Uninstall failed - %r\n", Status));
-      return NULL;
-    }
-  } else {
+  Changes = NULL;
+  if (!Reinstall) {
     Status = gBS->LocateProtocol (
                     &gEfiDevicePathPropertyDatabaseProtocolGuid,
                     NULL,
@@ -838,12 +1093,12 @@ OcDevicePathPropertyInstallProtocol (
   if (PcdGetBool (PcNvramInitDevicePropertyDatabase)) {
     Status = InternalReadEfiVariableProperties (
                &gAppleVendorVariableGuid,
-               FALSE,
+               NULL,
                DevicePathPropertyData
                );
 
     if (EFI_ERROR (Status)) {
-      FreePool (DevicePathPropertyData);
+      InternalFreeDatabase (DevicePathPropertyData);
       return NULL;
     }
 
@@ -851,12 +1106,12 @@ OcDevicePathPropertyInstallProtocol (
 
     Status = InternalReadEfiVariableProperties (
                &gAppleBootVariableGuid,
-               TRUE,
+               &ImportedChunks,
                DevicePathPropertyData
                );
 
     if (EFI_ERROR (Status)) {
-      FreePool (DevicePathPropertyData);
+      InternalFreeDatabase (DevicePathPropertyData);
       return NULL;
     }
 
@@ -869,13 +1124,13 @@ OcDevicePathPropertyInstallProtocol (
                    );
 
       if (Status != EFI_BUFFER_TOO_SMALL) {
-        FreePool (DevicePathPropertyData);
+        InternalFreeDatabase (DevicePathPropertyData);
         return NULL;
       }
 
       Buffer = AllocateZeroPool (DataSize);
       if (Buffer == NULL) {
-        FreePool (DevicePathPropertyData);
+        InternalFreeDatabase (DevicePathPropertyData);
         return NULL;
       }
 
@@ -886,111 +1141,75 @@ OcDevicePathPropertyInstallProtocol (
                  );
       if (EFI_ERROR (Status)) {
         FreePool (Buffer);
-        FreePool (DevicePathPropertyData);
+        InternalFreeDatabase (DevicePathPropertyData);
         return NULL;
       }
 
       VariableIndex = 0;
-      Attributes    = (EFI_VARIABLE_NON_VOLATILE
-                       | EFI_VARIABLE_BOOTSERVICE_ACCESS
-                       | EFI_VARIABLE_RUNTIME_ACCESS);
-      BufferPtr = (UINT8 *)Buffer;
+      BufferPtr     = (UINT8 *)Buffer;
+      if (DataSize > APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM * APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE) {
+        Status = EFI_BAD_BUFFER_SIZE;
+      }
 
-      while (VariableIndex < APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM && DataSize > 0) {
-        UnicodeSPrint (
-          &IndexBuffer[0],
-          sizeof (IndexBuffer),
-          L"%04x",
-          VariableIndex
-          );
-
-        StrCpyS (VariableName, ARRAY_SIZE (VariableName), APPLE_PATH_PROPERTIES_VARIABLE_NAME);
-        StrCatS (VariableName, ARRAY_SIZE (VariableName), IndexBuffer);
-
-        VariableSize = MIN (
-                         DataSize,
-                         APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE
-                         );
-
-        Status = gRT->SetVariable (
-                        VariableName,
-                        &gAppleVendorVariableGuid,
-                        Attributes,
-                        VariableSize,
-                        BufferPtr
-                        );
-
-        if (EFI_ERROR (Status)) {
-          break;
-        }
-
+      while (!EFI_ERROR (Status) && (DataSize > 0)) {
+        VariableSize = MIN (DataSize, APPLE_PATH_PROPERTY_VARIABLE_MAX_SIZE);
+        Status = InternalChangeChunk (&Changes, &gAppleVendorVariableGuid, VariableIndex, VariableSize, BufferPtr);
         BufferPtr += VariableSize;
         DataSize  -= VariableSize;
         ++VariableIndex;
       }
 
       FreePool (Buffer);
-      if (EFI_ERROR (Status) || (DataSize != 0)) {
-        FreePool (DevicePathPropertyData);
-        return NULL;
-      }
-
-      while (!EFI_ERROR (Status) && VariableIndex < APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM) {
-        UnicodeSPrint (
-          &IndexBuffer[0],
-          sizeof (IndexBuffer),
-          L"%04x",
-          VariableIndex
-          );
-
-        StrCpyS (VariableName, ARRAY_SIZE (VariableName), APPLE_PATH_PROPERTIES_VARIABLE_NAME);
-        StrCatS (VariableName, ARRAY_SIZE (VariableName), IndexBuffer);
-
-        VariableSize = 0;
-        Status       = gRT->GetVariable (
-                              VariableName,
-                              &gAppleVendorVariableGuid,
-                              &Attributes,
-                              &VariableSize,
-                              NULL
-                              );
-
-        if (Status != EFI_BUFFER_TOO_SMALL) {
+      while (!EFI_ERROR (Status) && (VariableIndex < APPLE_PATH_PROPERTY_VARIABLE_MAX_NUM)) {
+        Status = InternalChangeChunk (&Changes, &gAppleVendorVariableGuid, VariableIndex, 0, NULL);
+        if (Status == EFI_NOT_FOUND) {
           Status = EFI_SUCCESS;
           break;
         }
-
-        Status = gRT->SetVariable (
-                        VariableName,
-                        &gAppleVendorVariableGuid,
-                        Attributes,
-                        0,
-                        NULL
-                        );
 
         ++VariableIndex;
       }
 
       if (EFI_ERROR (Status)) {
-        FreePool (DevicePathPropertyData);
-        return NULL;
+        goto Rollback;
+      }
+    }
+
+    while (ImportedChunks > 0) {
+      --ImportedChunks;
+      Status = InternalChangeChunk (&Changes, &gAppleBootVariableGuid, ImportedChunks, 0, NULL);
+      //
+      // An override that is already gone needs no deletion.
+      //
+      if (Status == EFI_NOT_FOUND) {
+        Status = EFI_SUCCESS;
+      }
+
+      if (EFI_ERROR (Status)) {
+        goto Rollback;
       }
     }
 
     DevicePathPropertyData->Modified = FALSE;
   }
 
-  Handle = NULL;
-  Status = gBS->InstallProtocolInterface (
-                  &Handle,
-                  &gEfiDevicePathPropertyDatabaseProtocolGuid,
-                  EFI_NATIVE_INTERFACE,
-                  &DevicePathPropertyData->Protocol
-                  );
-
+  Status = InternalPublishDatabase (DevicePathPropertyData, Reinstall, &InUse);
   if (EFI_ERROR (Status)) {
-    return NULL;
+    if (InUse) {
+      // A firmware handle still references the replacement after a failed restore.
+      InternalFinishChunks (Changes, TRUE);
+      return NULL;
+    }
+
+    goto Rollback;
   }
 
+  InternalFinishChunks (Changes, FALSE);
   return &DevicePathPropertyData->Protocol;
+
+Rollback:
+  DEBUG ((DEBUG_ERROR, "OCDP: Database update failed - %r\n", Status));
+  InternalFinishChunks (Changes, TRUE);
+  InternalFreeDatabase (DevicePathPropertyData);
+  return NULL;
 }
