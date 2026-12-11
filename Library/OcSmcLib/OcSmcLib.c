@@ -437,7 +437,7 @@ ExtractAuthentificationKey (
     //
     // The magic is followed by an IV and at least one AES block containing at least SMC_HBKP_SIZE bytes.
     //
-    if ((Size < sizeof (UINT32) + AES_BLOCK_SIZE + SMC_HBKP_SIZE) || ((Size - sizeof (UINT32)) % AES_BLOCK_SIZE != 0)) {
+    if ((Size < sizeof (UINT32) + AES_BLOCK_SIZE + sizeof (UINT32) + SMC_HBKP_SIZE) || ((Size - sizeof (UINT32)) % AES_BLOCK_SIZE != 0)) {
       DEBUG ((DEBUG_INFO, "OCSMC: Invalid encrypted key length - %u\n", (UINT32)Size));
       return FALSE;
     }

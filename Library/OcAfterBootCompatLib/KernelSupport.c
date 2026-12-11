@@ -506,7 +506,7 @@ AppleMapPrepareForHibernateWake (
       break;
     }
 
-    Handoff = (IOHibernateHandoff *)((UINTN)Handoff + sizeof (Handoff) + Handoff->bytecount);
+    Handoff = (IOHibernateHandoff *)((UINTN)Handoff + sizeof (*Handoff) + Handoff->bytecount);
   }
 
   //

@@ -41,7 +41,8 @@ SyncRtcRead (
   EFI_STATUS  Status;
 
   if (mEmulatedRtcStatus[Address]) {
-    return mEmulatedRtcArea[Address];
+    *ValuePtr = mEmulatedRtcArea[Address];
+    return EFI_SUCCESS;
   }
 
   Status = EfiAcquireLockOrFail (&mAppleRtcRamLock);
@@ -136,7 +137,7 @@ AppleRtcRamReadData (
   if (  (Buffer == NULL)
      || (BufferSize == 0)
      || (Address >= APPLE_RTC_TOTAL_SIZE)
-     || (BufferSize >= APPLE_RTC_TOTAL_SIZE)
+     || (BufferSize > APPLE_RTC_TOTAL_SIZE)
      || (Address + BufferSize > APPLE_RTC_TOTAL_SIZE))
   {
     return EFI_INVALID_PARAMETER;
@@ -195,7 +196,7 @@ AppleRtcRamWriteData (
      || (BufferSize == 0)
      || (Address < APPLE_RTC_CHECKSUM_START)
      || (Address >= APPLE_RTC_TOTAL_SIZE)
-     || (BufferSize >= APPLE_RTC_TOTAL_SIZE)
+     || (BufferSize > APPLE_RTC_TOTAL_SIZE)
      || (Address + BufferSize > APPLE_RTC_TOTAL_SIZE))
   {
     return EFI_INVALID_PARAMETER;
