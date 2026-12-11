@@ -583,6 +583,9 @@
   ## Include/Apple/Protocol/AppleBootPolicy.h
   gAppleBootPolicyProtocolGuid               = { 0x62257758, 0x350C, 0x4D0A, { 0xB0, 0xBD, 0xF6, 0xBE, 0x2E, 0x1E, 0x27, 0x2C }}
 
+  ## Include/Apple/Protocol/AppleCrypto.h
+  gAppleCryptoProtocolGuid                   = { 0x9D7B16E6, 0x3473, 0x4035, { 0xBA, 0x63, 0x7D, 0x6A, 0x3B, 0xA3, 0x94, 0x98 }}
+
   ## Include/Apple/Protocol/AppleDeviceControl.h
   gAppleDeviceControlProtocolGuid            = { 0x8ECE08D8, 0xA6D4, 0x430B, { 0xA7, 0xB0, 0x2D, 0xF3, 0x18, 0xE7, 0x88, 0x4A }}
 
@@ -687,6 +690,9 @@
 
   ## Include/Apple/Protocol/ApfsEncryptedPartition.h
   gApfsEncryptedPartitionProtocolGuid        = { 0x59D76AE4, 0x37E3, 0x55A7, { 0xB4, 0x60, 0xEF, 0x13, 0xD4, 0x6E, 0x60, 0x20 }}
+
+  ## Include/Apple/Protocol/AppleUart.h
+  gAppleUartProtocolGuid                     = { 0x099D50C2, 0x881E, 0x4DF0, { 0xAE, 0x2A, 0x3B, 0xED, 0xD1, 0x3E, 0xBC, 0x70 }}
 
   ## Include/Apple/Protocol/ApfsUnsupportedBds.h
   gApfsUnsupportedBdsProtocolGuid            = { 0xA196A7CA, 0x14C6, 0x11E7, { 0xB9, 0x06, 0xB8, 0xE8, 0x56, 0x2C, 0xBA, 0xFA }}
@@ -996,6 +1002,9 @@
 
   ##  @libraryclass
   OcSerializeLib|Include/Acidanthera/Library/OcSerializeLib.h
+
+  ##  @libraryclass
+  OcSimpleTextInputLib|Include/Acidanthera/Library/OcSimpleTextInputLib.h
 
   ##  @libraryclass
   OcSmbiosLib|Include/Acidanthera/Library/OcSmbiosLib.h

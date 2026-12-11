@@ -30,30 +30,37 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // Set supported hashes to all by default.
 //
 #ifndef CONFIG_HAS_SUPPORTED_HASHES
-#define OC_CRYPTO_SUPPORTS_SHA256  1
-#define OC_CRYPTO_SUPPORTS_SHA384  1
-#define OC_CRYPTO_SUPPORTS_SHA512  1
-#define OC_CRYPTO_SUPPORTS_SHA1    1
-#define OC_CRYPTO_SUPPORTS_MD5     1
+#define OC_CRYPTO_SUPPORTS_SHA256    1
+#define OC_CRYPTO_SUPPORTS_SHA384    1
+#define OC_CRYPTO_SUPPORTS_SHA512    1
+#define OC_CRYPTO_SUPPORTS_SHA1      1
+#define OC_CRYPTO_SUPPORTS_MD5       1
+#define OC_CRYPTO_SUPPORTS_STREEBOG  1
 #endif
 
 //
 // Digest sizes.
 //
-#define MD5_DIGEST_SIZE     16
-#define SHA1_DIGEST_SIZE    20
-#define SHA256_DIGEST_SIZE  32
-#define SHA384_DIGEST_SIZE  48
-#define SHA512_DIGEST_SIZE  64
+#define MD5_DIGEST_SIZE          16
+#define SHA1_DIGEST_SIZE         20
+#define SHA256_DIGEST_SIZE       32
+#define SHA384_DIGEST_SIZE       48
+#define SHA512_DIGEST_SIZE       64
+#define STREEBOG256_DIGEST_SIZE  32
+#define STREEBOG512_DIGEST_SIZE  64
 
-#define OC_MAX_SHA_DIGEST_SIZE  SHA512_DIGEST_SIZE
+#define OC_MAX_SHA_DIGEST_SIZE  STREEBOG512_DIGEST_SIZE
 
 //
 // Block sizes.
 //
-#define SHA256_BLOCK_SIZE  64
-#define SHA512_BLOCK_SIZE  128
-#define SHA384_BLOCK_SIZE  SHA512_BLOCK_SIZE
+#define MD5_BLOCK_SIZE          64
+#define SHA1_BLOCK_SIZE         64
+#define SHA256_BLOCK_SIZE       64
+#define SHA512_BLOCK_SIZE       128
+#define SHA384_BLOCK_SIZE       SHA512_BLOCK_SIZE
+#define STREEBOG256_BLOCK_SIZE  64
+#define STREEBOG512_BLOCK_SIZE  STREEBOG256_BLOCK_SIZE
 
 //
 // Derived parameters.
@@ -121,6 +128,11 @@ typedef struct MD5_CONTEXT_ {
   UINT32    State[4];
 } MD5_CONTEXT;
 
+typedef struct HMAC_MD5_CONTEXT_ {
+  MD5_CONTEXT    Inner;
+  UINT8          OKeyPad[MD5_BLOCK_SIZE];
+} HMAC_MD5_CONTEXT;
+
 typedef struct SHA1_CONTEXT_ {
   UINT8     Data[64];
   UINT32    DataLen;
@@ -129,12 +141,22 @@ typedef struct SHA1_CONTEXT_ {
   UINT32    K[4];
 } SHA1_CONTEXT;
 
+typedef struct HMAC_SHA1_CONTEXT_ {
+  SHA1_CONTEXT    Inner;
+  UINT8           OKeyPad[SHA1_BLOCK_SIZE];
+} HMAC_SHA1_CONTEXT;
+
 typedef struct SHA256_CONTEXT_ {
   UINT8     Data[64];
   UINT32    DataLen;
   UINT64    BitLen;
   UINT32    State[8];
 } SHA256_CONTEXT;
+
+typedef struct HMAC_SHA256_CONTEXT_ {
+  SHA256_CONTEXT    Inner;
+  UINT8             OKeyPad[SHA256_BLOCK_SIZE];
+} HMAC_SHA256_CONTEXT;
 
 typedef struct SHA512_CONTEXT_ {
   UINT64    TotalLength;
@@ -143,7 +165,24 @@ typedef struct SHA512_CONTEXT_ {
   UINT64    State[8];
 } SHA512_CONTEXT;
 
+typedef struct HMAC_SHA512_CONTEXT_ {
+  SHA512_CONTEXT    Inner;
+  UINT8             OKeyPad[SHA512_BLOCK_SIZE];
+} HMAC_SHA512_CONTEXT;
+
 typedef SHA512_CONTEXT SHA384_CONTEXT;
+
+typedef HMAC_SHA512_CONTEXT HMAC_SHA384_CONTEXT;
+
+typedef struct STREEBOG_CONTEXT_ {
+  UINT8     Buffer[64];
+  UINT64    Hash[8];
+  UINT64    H[8];
+  UINT64    N[8];
+  UINT64    Sigma[8];
+  UINT32    BufSize;
+  UINT32    DigestSize;
+} STREEBOG_CONTEXT;
 
 ///
 /// The structure describing the RSA Public Key format.
@@ -295,6 +334,35 @@ Md5 (
   );
 
 VOID
+HmacMd5Init (
+  IN HMAC_MD5_CONTEXT  *Context,
+  IN CONST UINT8       *Key,
+  IN UINTN             KeyLen
+  );
+
+VOID
+HmacMd5Update (
+  IN OUT   HMAC_MD5_CONTEXT  *Context,
+  IN CONST UINT8             *Msg,
+  IN       UINTN             MsgLen
+  );
+
+VOID
+HmacMd5Final (
+  IN OUT HMAC_MD5_CONTEXT  *Context,
+  OUT    UINT8             *Dest
+  );
+
+VOID
+HmacMd5 (
+  IN  CONST UINT8  *Key,
+  IN  UINTN        KeyLen,
+  IN  CONST UINT8  *Msg,
+  IN  UINTN        MsgLen,
+  OUT UINT8        *Dest
+  );
+
+VOID
 Sha1Init (
   SHA1_CONTEXT  *Context
   );
@@ -317,6 +385,35 @@ Sha1 (
   UINT8  *Hash,
   UINT8  *Data,
   UINTN  Len
+  );
+
+VOID
+HmacSha1Init (
+  IN HMAC_SHA1_CONTEXT  *Context,
+  IN CONST UINT8        *Key,
+  IN UINTN              KeyLen
+  );
+
+VOID
+HmacSha1Update (
+  IN OUT   HMAC_SHA1_CONTEXT  *Context,
+  IN CONST UINT8              *Msg,
+  IN       UINTN              MsgLen
+  );
+
+VOID
+HmacSha1Final (
+  IN OUT HMAC_SHA1_CONTEXT  *Context,
+  OUT    UINT8              *Dest
+  );
+
+VOID
+HmacSha1 (
+  IN  CONST UINT8  *Key,
+  IN  UINTN        KeyLen,
+  IN  CONST UINT8  *Msg,
+  IN  UINTN        MsgLen,
+  OUT UINT8        *Dest
   );
 
 VOID
@@ -345,6 +442,35 @@ Sha256 (
   );
 
 VOID
+HmacSha256Init (
+  IN HMAC_SHA256_CONTEXT  *Context,
+  IN CONST UINT8          *Key,
+  IN UINTN                KeyLen
+  );
+
+VOID
+HmacSha256Update (
+  IN OUT   HMAC_SHA256_CONTEXT  *Context,
+  IN CONST UINT8                *Msg,
+  IN       UINTN                MsgLen
+  );
+
+VOID
+HmacSha256Final (
+  IN OUT HMAC_SHA256_CONTEXT  *Context,
+  OUT    UINT8                *Dest
+  );
+
+VOID
+HmacSha256 (
+  IN  CONST UINT8  *Key,
+  IN  UINTN        KeyLen,
+  IN  CONST UINT8  *Msg,
+  IN  UINTN        MsgLen,
+  OUT UINT8        *Dest
+  );
+
+VOID
 Sha512Init (
   SHA512_CONTEXT  *Context
   );
@@ -370,6 +496,35 @@ Sha512 (
   );
 
 VOID
+HmacSha512Init (
+  IN HMAC_SHA512_CONTEXT  *Context,
+  IN CONST UINT8          *Key,
+  IN UINTN                KeyLen
+  );
+
+VOID
+HmacSha512Update (
+  IN OUT   HMAC_SHA512_CONTEXT  *Context,
+  IN CONST UINT8                *Msg,
+  IN       UINTN                MsgLen
+  );
+
+VOID
+HmacSha512Final (
+  IN OUT HMAC_SHA512_CONTEXT  *Context,
+  OUT    UINT8                *Dest
+  );
+
+VOID
+HmacSha512 (
+  IN  CONST UINT8  *Key,
+  IN  UINTN        KeyLen,
+  IN  CONST UINT8  *Msg,
+  IN  UINTN        MsgLen,
+  OUT UINT8        *Dest
+  );
+
+VOID
 Sha384Init (
   SHA384_CONTEXT  *Context
   );
@@ -392,6 +547,85 @@ Sha384 (
   UINT8        *Hash,
   CONST UINT8  *Data,
   UINTN        Len
+  );
+
+VOID
+HmacSha384Init (
+  IN HMAC_SHA384_CONTEXT  *Context,
+  IN CONST UINT8          *Key,
+  IN UINTN                KeyLen
+  );
+
+VOID
+HmacSha384Update (
+  IN OUT   HMAC_SHA384_CONTEXT  *Context,
+  IN CONST UINT8                *Msg,
+  IN       UINTN                MsgLen
+  );
+
+VOID
+HmacSha384Final (
+  IN OUT HMAC_SHA384_CONTEXT  *Context,
+  OUT    UINT8                *Dest
+  );
+
+VOID
+HmacSha384 (
+  IN  CONST UINT8  *Key,
+  IN  UINTN        KeyLen,
+  IN  CONST UINT8  *Msg,
+  IN  UINTN        MsgLen,
+  OUT UINT8        *Dest
+  );
+
+VOID
+Streebog256Init (
+  IN OUT STREEBOG_CONTEXT  *Context
+  );
+
+VOID
+Streebog256Update (
+  IN OUT STREEBOG_CONTEXT  *Context,
+  IN CONST UINT8           *Data,
+  IN UINTN                 Length
+  );
+
+VOID
+Streebog256Final (
+  IN OUT STREEBOG_CONTEXT  *Context,
+  OUT UINT8                *Digest
+  );
+
+VOID
+Streebog256 (
+  IN CONST UINT8  *Data,
+  OUT UINT8       *Digest,
+  IN UINTN        Length
+  );
+
+VOID
+Streebog512Init (
+  IN OUT STREEBOG_CONTEXT  *Context
+  );
+
+VOID
+Streebog512Update (
+  IN OUT STREEBOG_CONTEXT  *Context,
+  IN CONST UINT8           *Data,
+  IN UINTN                 Length
+  );
+
+VOID
+Streebog512Final (
+  IN OUT STREEBOG_CONTEXT  *Context,
+  OUT UINT8                *Digest
+  );
+
+VOID
+Streebog512 (
+  IN CONST UINT8  *Data,
+  OUT UINT8       *Digest,
+  IN UINTN        Length
   );
 
 BOOLEAN
