@@ -270,7 +270,7 @@
 		<key>Quirks</key>
 		<dict>
 			<key>AppleOnly</key>
-			<false/>
+			<true/>
 			<key>FadtEnableReset</key>
 			<false/>
 			<key>NormalizeHeaders</key>

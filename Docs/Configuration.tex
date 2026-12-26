@@ -854,7 +854,9 @@ To compile and disassemble ACPI tables, the \href{https://github.com/acpica/acpi
 developed by \href{https://www.acpica.org}{ACPICA} can be used. A GUI front-end to iASL compiler
 can be downloaded from \href{https://github.com/acidanthera/MaciASL/releases}{Acidanthera/MaciASL}.
 
-By default, ACPI changes apply globally (to every operating system) with the following effective order:
+By default, ACPI changes are only exposed to Apple booter, see the \texttt{AppleOnly} quirk.
+When this quirk is disabled, they apply globally (to every operating system). In both
+cases the effective order is as follows:
 
 \begin{itemize}
 \tightlist
@@ -871,9 +873,9 @@ detection (consistent with the ACPI specification, not possible before the opera
 system boots), operating system chainloading, and difficult ACPI debugging. Hence,
 more attention may be required when writing changes to \texttt{\_OSI}.
 
-When this is not desired, ACPI changes can be limited to Apple booter by enabling
-the \texttt{AppleOnly} quirk. This does not replace \texttt{\_OSI} checks in ACPI
-tables, which remain the preferred approach.
+The \texttt{AppleOnly} quirk addresses the same problems differently: the changes are
+only exposed at the moment Apple booter is started. It does not replace \texttt{\_OSI} checks in ACPI tables, which remain
+the preferred approach and are required when the quirk is disabled.
 
 Applying the patches early makes it possible to write so called ``proxy'' patches,
 where the original method is patched in the original table and is implemented in
@@ -1184,7 +1186,7 @@ patching or the padding of \texttt{NOP} to the remaining area could be considere
 \item
   \texttt{AppleOnly}\\
   \textbf{Type}: \texttt{plist\ boolean}\\
-  \textbf{Failsafe}: \texttt{false}\\
+  \textbf{Failsafe}: \texttt{true}\\
   \textbf{Description}: Expose ACPI changes to Apple booter only.
 
   All ACPI changes, including \texttt{Add}, \texttt{Delete}, \texttt{Patch},
@@ -1212,7 +1214,8 @@ patching or the padding of \texttt{NOP} to the remaining area could be considere
 
   \emph{Note 2}: Quirks meant for other operating systems, such as
   \texttt{SyncTableIds}, and changes fixing the firmware for them have no effect
-  outside of macOS when this option is enabled.
+  outside of macOS when this option is enabled. Disable it to apply ACPI changes
+  to every operating system.
 
   \emph{Note 3}: UEFI tools and drivers see the original firmware tables. Use the
   \texttt{SysReport} option to obtain both original and patched tables.
