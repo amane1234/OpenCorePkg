@@ -110,7 +110,8 @@ OcAppleDiskImageInitializeContext (
       HeaderSize,
       XmlLength,
       SectorCount,
-      DataForkChecksum.Size
+      DataForkChecksum.Size,
+      SegmentCount
       ));
     return FALSE;
   }

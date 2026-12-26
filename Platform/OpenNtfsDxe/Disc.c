@@ -522,7 +522,7 @@ retry:
           Res         = (ATTR_HEADER_RES *)((UINT8 *)Res + Res->Length);
         }
 
-        DEBUG ((DEBUG_INFO, "NTFS: Can\'t find 0x%X in attribute list\n", Attr->Current));
+        DEBUG ((DEBUG_INFO, "NTFS: Can\'t find 0x%X in attribute list\n", LRecord->Type));
         FreeAttr (Attr);
         return NULL;
       }

@@ -660,7 +660,7 @@ ResizeGpuBarsPciIo (
       continue;
     }
 
-    DEBUG ((DEBUG_VERBOSE, "OCDM: PCI device %u/%u has class %X\n", Index+1, HandleCount, ClassCode));
+    DEBUG ((DEBUG_VERBOSE, "OCDM: PCI device %u/%u has class %02X%02X\n", (UINT32)(Index + 1), (UINT32)HandleCount, ClassCode.BaseCode, ClassCode.SubClassCode));
 
     if (ClassCode.BaseCode != PCI_CLASS_DISPLAY) {
       continue;
@@ -811,7 +811,7 @@ ResizeGpuBarsRbIo (
               continue;
             }
 
-            DEBUG ((DEBUG_VERBOSE, "OCDM: PCI device %u/%u/%u has class %X\n", Bus, Dev, Func, ClassCode));
+            DEBUG ((DEBUG_VERBOSE, "OCDM: PCI device %u/%u/%u has class %02X%02X\n", Bus, Dev, Func, ClassCode.BaseCode, ClassCode.SubClassCode));
 
             if (ClassCode.BaseCode != PCI_CLASS_DISPLAY) {
               continue;

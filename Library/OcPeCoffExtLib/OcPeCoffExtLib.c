@@ -214,7 +214,7 @@ PeCoffGetAppleSignature (
   // Verify certificate GUID
   //
   if (!CompareGuid (&Cert->AppleSignatureGuid, &gAppleEfiCertificateGuid)) {
-    DEBUG ((DEBUG_INFO, "OCPE: Unknown certificate signature %g\n", Cert->AppleSignatureGuid));
+    DEBUG ((DEBUG_INFO, "OCPE: Unknown certificate signature %g\n", &Cert->AppleSignatureGuid));
     return EFI_UNSUPPORTED;
   }
 
@@ -222,7 +222,7 @@ PeCoffGetAppleSignature (
   // Verify HashType == Rsa2048Sha256
   //
   if (!CompareGuid (&Cert->CertData.HashType, &gEfiCertTypeRsa2048Sha256Guid)) {
-    DEBUG ((DEBUG_INFO, "OCPE: Unknown certificate hash %g\n", Cert->CertData.HashType));
+    DEBUG ((DEBUG_INFO, "OCPE: Unknown certificate hash %g\n", &Cert->CertData.HashType));
     return EFI_UNSUPPORTED;
   }
 

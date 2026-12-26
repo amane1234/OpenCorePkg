@@ -479,7 +479,7 @@ InternalOcAudioStopPlayback (
   // ExitBootServices handler.
   //
 
-  DEBUG ((DEBUG_VERBOSE, "OCAU: StopPlayback %d %p\n", Wait, Private->CurrentBuffer != NULL));
+  DEBUG ((DEBUG_VERBOSE, "OCAU: StopPlayback %d %d\n", Wait, Private->CurrentBuffer != NULL));
 
   //
   // Ensure that we never have the events signaled.

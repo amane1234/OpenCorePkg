@@ -196,7 +196,7 @@ OcGetProtocol (
     Instance = NULL;
     if (ErrorLevel != 0) {
       if (ProtocolName != NULL) {
-        DEBUG ((ErrorLevel, "OCM: %a cannot get protocol %s - %r\n", CallerName, ProtocolName, Status));
+        DEBUG ((ErrorLevel, "OCM: %a cannot get protocol %a - %r\n", CallerName, ProtocolName, Status));
       } else {
         DEBUG ((ErrorLevel, "OCM: %a cannot get protocol %g - %r\n", CallerName, Protocol, Status));
       }

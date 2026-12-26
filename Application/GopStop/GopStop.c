@@ -80,7 +80,7 @@ AnalyzeGopHandle (
     Gop->Mode->Mode,
     Gop->Mode->MaxMode,
     (UINT64)Gop->Mode->FrameBufferBase,
-    (UINT32)Gop->Mode->FrameBufferSize
+    (UINT64)Gop->Mode->FrameBufferSize
     );
   DEBUG ((DEBUG_WARN, "GSTT: %a", Tmp));
   AsciiStrCatS (Report, EFI_PAGE_SIZE, Tmp);
@@ -170,7 +170,7 @@ AnalyzeGopHandle (
       Gop->Mode->Mode,
       Gop->Mode->MaxMode,
       (UINT64)Gop->Mode->FrameBufferBase,
-      (UINT32)Gop->Mode->FrameBufferSize,
+      (UINT64)Gop->Mode->FrameBufferSize,
       Status
       );
     DEBUG ((DEBUG_WARN, "GSTT: %a", Tmp));

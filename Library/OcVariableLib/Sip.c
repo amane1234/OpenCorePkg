@@ -96,13 +96,13 @@ OcToggleSip (
       CsrConfig = CsrActiveConfig;
       Status    = OcSetSip (&CsrConfig, Attributes);
       if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_ERROR, "OCVAR: Error disabling SIP - r\n", Status));
+        DEBUG ((DEBUG_ERROR, "OCVAR: Error disabling SIP - %r\n", Status));
       }
     } else {
       CsrConfig = 0;
       Status    = OcSetSip (&CsrConfig, Attributes);
       if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_ERROR, "OCVAR: Error enabling SIP - r\n", Status));
+        DEBUG ((DEBUG_ERROR, "OCVAR: Error enabling SIP - %r\n", Status));
       }
     }
   }

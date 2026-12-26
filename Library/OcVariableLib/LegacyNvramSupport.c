@@ -206,8 +206,7 @@ OcSetNvramVariable (
       DEBUG_INFO,
       "OCVAR: Setting NVRAM %g:%a - ignored, exists\n",
       VariableGuid,
-      AsciiVariableName,
-      Status
+      AsciiVariableName
       ));
   }
 

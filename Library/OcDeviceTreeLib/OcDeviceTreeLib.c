@@ -481,15 +481,15 @@ DumpDeviceTreeNodeRecusively (
       }
 
       if (AsciiStrnCmp (PropertyName, "name", 4) == 0) {
-        DEBUG ((DEBUG_INFO, "+%*ao %a\n", mDTNodeDepth * Spacer, "-", PropertyValue, mDTNodeDepth));
-        DEBUG ((DEBUG_INFO, "|%*a\n", mDTNodeDepth * Spacer, " {", mDTNodeDepth));
+        DEBUG ((DEBUG_INFO, "+%*ao %a\n", mDTNodeDepth * Spacer, "-", PropertyValue));
+        DEBUG ((DEBUG_INFO, "|%*a\n", mDTNodeDepth * Spacer, " {"));
         PropertyParent = PropertyValue;
         mDTNodeDepth++;
       } else if (AsciiStrnCmp (PropertyName, "guid", 4) == 0) {
         //
         // Show Guid.
         //
-        DEBUG ((DEBUG_INFO, "|%*a \"%a\" = < %g >\n", mDTNodeDepth * Spacer, " ", PropertyName, PropertyValue, PropertySize));
+        DEBUG ((DEBUG_INFO, "|%*a \"%a\" = < %g >\n", mDTNodeDepth * Spacer, " ", PropertyName, PropertyValue));
       } else if (AsciiStrnCmp (PropertyParent, "memory-map", 10) == 0) {
         MemMap = (DTMemMapEntry *)PropertyValue;
 
@@ -505,7 +505,7 @@ DumpDeviceTreeNodeRecusively (
               PropertyName,
               Kext->InfoDictPhysAddr,
               Kext->ExecutablePhysAddr,
-              Kext->BundlePathPhysAddr
+              (CHAR8 *)(UINTN)Kext->BundlePathPhysAddr
               ));
           }
         } else {
@@ -541,7 +541,7 @@ DumpDeviceTreeNodeRecusively (
       }
     }
 
-    DEBUG ((DEBUG_INFO, "|%*a\n", (mDTNodeDepth - 1) * Spacer, " }", mDTNodeDepth));
+    DEBUG ((DEBUG_INFO, "|%*a\n", (mDTNodeDepth - 1) * Spacer, " }"));
   }
 
   Status = DTCreateEntryIterator (Root, &EntryIterator);

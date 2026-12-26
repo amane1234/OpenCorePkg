@@ -200,5 +200,7 @@ LLVMFuzzerTestOneInput (
     ASSERT (CurrentLength <= Index);
   }
 
+  FreePool (Test);
+
   return 0;
 }

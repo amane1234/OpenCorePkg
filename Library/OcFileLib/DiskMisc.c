@@ -204,8 +204,8 @@ InternalDebugPrintPartitionEntry (
     "- Attributes: %lx\n"
     "- PartitionName: %s\n",
     Message,
-    PartitionEntry->PartitionTypeGUID,
-    PartitionEntry->UniquePartitionGUID,
+    &PartitionEntry->PartitionTypeGUID,
+    &PartitionEntry->UniquePartitionGUID,
     PartitionEntry->StartingLBA,
     PartitionEntry->EndingLBA,
     PartitionEntry->Attributes,
@@ -728,7 +728,7 @@ OcGetDiskPartitions (
   PartEntriesSize = ALIGN_VALUE (PartEntriesSize, DiskContext.BlockSize);
 
   Result = BaseOverflowAddUN (
-             sizeof (PartEntries),
+             sizeof (*PartEntries),
              PartEntriesSize,
              &PartEntriesStructSize
              );

@@ -546,7 +546,8 @@ AppleEventUnload (
   Status = gBS->UninstallMultipleProtocolInterfaces (
                   gImageHandle,
                   &gAppleEventProtocolGuid,
-                  (VOID *)&mAppleEventProtocol
+                  (VOID *)&mAppleEventProtocol,
+                  NULL
                   );
 
   return Status;

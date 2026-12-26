@@ -73,6 +73,10 @@ Cr0QuirkPrologue (
 {
   IA32_CR0  Cr0;
 
+  *Ints = FALSE;
+  *Wp   = FALSE;
+  *Ts   = FALSE;
+
   if (gCurrentConfig->WriteUnprotector || gCurrentConfig->ClearTaskSwitchBit) {
     *Ints     = SaveAndDisableInterrupts ();
     Cr0.UintN = AsmReadCr0 ();
@@ -81,8 +85,6 @@ Cr0QuirkPrologue (
       if (Cr0.Bits.WP == 1) {
         *Wp         = TRUE;
         Cr0.Bits.WP = 0;
-      } else {
-        *Wp = FALSE;
       }
     }
 
@@ -90,18 +92,12 @@ Cr0QuirkPrologue (
       if (Cr0.Bits.TS == 1) {
         *Ts         = TRUE;
         Cr0.Bits.TS = 0;
-      } else {
-        *Ts = FALSE;
       }
     }
 
     if (*Wp || *Ts) {
       AsmWriteCr0 (Cr0.UintN);
     }
-  } else {
-    *Ints = FALSE;
-    *Wp   = FALSE;
-    *Ts   = FALSE;
   }
 }
 
@@ -447,7 +443,7 @@ WrapGetNextVariableName (
  #ifdef OC_DEBUG_VAR_SERVICE
   if (!mInsideVarService) {
     mInsideVarService = TRUE;
-    DEBUG ((DEBUG_INFO, "NEXVAR %g:%s (%u/%u)\n", VendorGuid, VariableName, (UINT32)*VariableNameSize));
+    DEBUG ((DEBUG_INFO, "NEXVAR %g:%s (%u)\n", VendorGuid, VariableName, (UINT32)*VariableNameSize));
     mInsideVarService = FALSE;
   }
 

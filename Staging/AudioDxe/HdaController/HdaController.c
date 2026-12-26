@@ -733,7 +733,7 @@ START:
       // DEBUG((DEBUG_INFO, "old RP: 0x%X\n", HdaCorbReadPointer));
 
       // Add verbs to CORB until all of them are added or the CORB becomes full.
-      while (RemainingVerbs && ((HdaDev->Corb.Pointer + 1 % HdaDev->Corb.EntryCount) != HdaCorbReadPointer)) {
+      while (RemainingVerbs && (((HdaDev->Corb.Pointer + 1) % HdaDev->Corb.EntryCount) != HdaCorbReadPointer)) {
         // Move write pointer and write verb to CORB.
         HdaDev->Corb.Pointer++;
         HdaDev->Corb.Pointer         %= HdaDev->Corb.EntryCount;
@@ -778,7 +778,7 @@ START:
 
         // Get response and ensure it belongs to the current codec.
         RirbResponse = HdaRirb[HdaDev->Rirb.Pointer];
-        if ((HDA_RIRB_CAD (RirbResponse) != CodecAddress) || HDA_RIRB_UNSOL (RirbResponse)) {
+        if ((HDA_RIRB_CAD (RirbResponse) != CodecAddress) || HDA_RIRB_UNSOL (RirbResponse) || (RemainingResponses == 0)) {
           DEBUG ((DEBUG_INFO, "Unknown response!\n"));
           continue;
         }

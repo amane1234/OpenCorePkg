@@ -187,7 +187,7 @@ UefiMain (
       Status = OcSetSip (NULL, Attributes);
 
       if (EFI_ERROR (Status) && !((OldStatus == EFI_NOT_FOUND) && (Status == EFI_NOT_FOUND))) {
-        Print (L"Error clearing SIP - r\n", Status);
+        Print (L"Error clearing SIP - %r\n", Status);
         return Status;
       }
 
@@ -210,7 +210,7 @@ UefiMain (
       Status = OcSetSip (&CsrConfig, Attributes);
 
       if (EFI_ERROR (Status)) {
-        Print (L"Error disabling SIP - r\n", Status);
+        Print (L"Error disabling SIP - %r\n", Status);
         return Status;
       }
 
@@ -233,7 +233,7 @@ UefiMain (
       Status = OcSetSip (&CsrConfig, Attributes);
 
       if (EFI_ERROR (Status)) {
-        Print (L"Error enabling SIP - r\n", Status);
+        Print (L"Error enabling SIP - %r\n", Status);
         return Status;
       }
 
@@ -256,7 +256,7 @@ UefiMain (
       Status = OcToggleSip (CsrConfig);
 
       if (EFI_ERROR (Status)) {
-        Print (L"Error toggling SIP - r\n", Status);
+        Print (L"Error toggling SIP - %r\n", Status);
         return Status;
       }
 

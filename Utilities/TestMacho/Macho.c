@@ -295,7 +295,10 @@ FeedMacho (
     }
   }
 
-  for (UINTN i = 0x1000000; i < MAX_UINTN; i += 0x1000000) {
+  //
+  // Relocation offsets are limited by the file size.
+  //
+  for (UINTN i = 0x1000000; i < MAX_UINT32; i += 0x1000000) {
     if (MachoGetSymbolByRelocationOffset64 (&Context, i, &Symbol)) {
       if (AsciiStrCmp (MachoGetSymbolName64 (&Context, Symbol), "__hack") == 0) {
         ++Code;

@@ -214,6 +214,10 @@ OcGetUpDownKeys (
     return EFI_BUFFER_TOO_SMALL;
   }
 
+  if ((RepeatContext->KeysHeld != NULL) && (NumRawKeys > RepeatContext->MaxKeysHeld)) {
+    return EFI_BUFFER_TOO_SMALL;
+  }
+
   DEBUG ((OC_TRACE_UPDOWNKEYS, "OCKM: [%p] %ld %ld %ld\n", RepeatContext, RepeatContext->InitialDelay, RepeatContext->SubsequentDelay, DeltaTime));
   DEBUG ((OC_TRACE_UPDOWNKEYS, "OCKM: [%p] I u:%d d:%d n:%d h:%d r:%d m:%d\n", RepeatContext, *NumKeysUp, *NumKeysDown, RepeatContext->MaxKeysHeld, RepeatContext->NumKeysHeld, NumRawKeys, *Modifiers));
 

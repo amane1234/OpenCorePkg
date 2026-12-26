@@ -170,7 +170,7 @@ ReadProvisioningData (
              );
 
   if (EFI_ERROR (Status)) {
-    gBS->FreePool (*EpidGroupPublicKeys);
+    gBS->FreePool (*EpidCertificate);
     return Status;
   }
 
@@ -393,6 +393,8 @@ OcPerformEpidProvisioning (
   Status = HeciGetClientMap (mMeClientMap, &mMeClientActiveCount);
   DEBUG ((DEBUG_INFO, "OCPAVP: Got %d clients - %r\n", mMeClientActiveCount, Status));
   if (EFI_ERROR (Status)) {
+    gBS->FreePool (EpidCertificate);
+    gBS->FreePool (EpidGroupPublicKeys);
     return Status;
   }
 
@@ -408,7 +410,7 @@ OcPerformEpidProvisioning (
       DEBUG_INFO,
       "OCPAVP: Client %u has %g protocol - %r\n",
       (UINT32)Index,
-      Properties.ProtocolName,
+      &Properties.ProtocolName,
       Status
       ));
 
@@ -519,7 +521,7 @@ OcPerformFpfProvisioning (
       DEBUG_INFO,
       "OCPAVP: Client %u has %g protocol - %r\n",
       (UINT32)Index,
-      Properties.ProtocolName,
+      &Properties.ProtocolName,
       Status
       ));
 

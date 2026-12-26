@@ -211,7 +211,7 @@ InternalSetPointerSpeed (
   } else {
     DEBUG ((
       DEBUG_WARN,
-      "OCAE: Illegal PointerSpeedDiv value 0, using 1\n",
+      "OCAE: Illegal PointerSpeedDiv value 0, using %u\n",
       mPointerSpeedDiv
       ));
     mPointerSpeedDiv = 1;

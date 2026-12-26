@@ -76,10 +76,15 @@ VerifyMSRE2 (
 
   ReadMsrE2 (NULL);
 
-  Print (L"Starting All APs to verify 0xE2 register...\n", Status);
+  Print (L"Starting All APs to verify 0xE2 register...\n");
 
   Status = mMpServices->StartupAllAPs (mMpServices, ReadMsrE2, TRUE, NULL, 5000000, NULL, NULL);
-  if (EFI_ERROR (Status)) {
+  if (Status == EFI_NOT_STARTED) {
+    //
+    // No enabled APs exist, BSP was already checked.
+    //
+    Print (L"No APs to verify\n");
+  } else if (EFI_ERROR (Status)) {
     Print (L"Failed to StartupAllAPs - %r\n", Status);
     return Status;
   }

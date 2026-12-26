@@ -454,7 +454,7 @@ AmiShimPointerInstallOnHandle (
     return EFI_OUT_OF_RESOURCES;
   }
 
-  DEBUG ((DEBUG_INFO, "Installed onto %X\n", DeviceHandle));
+  DEBUG ((DEBUG_INFO, "Installed onto %p\n", DeviceHandle));
   FreePointer->DeviceHandle  = DeviceHandle;
   FreePointer->EfiPointer    = EfiPointer;
   FreePointer->SimplePointer = SimplePointer;

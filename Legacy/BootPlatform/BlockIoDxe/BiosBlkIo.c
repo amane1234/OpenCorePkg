@@ -780,7 +780,7 @@ BuildEdd30DevicePath (
     } else {
       DEBUG (
         (
-         DEBUG_BLKIO, "It is unrecognized EDD 3.0 device, Drive Number = %x, InterfaceType = %s\n",
+         DEBUG_BLKIO, "It is unrecognized EDD 3.0 device, Drive Number = %x, InterfaceType = %.8a\n",
          Drive->Number,
          Drive->Parameters.InterfaceType
         )

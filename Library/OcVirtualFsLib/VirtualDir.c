@@ -543,13 +543,13 @@ VirtualDirCreateOverlayFileNameCopy (
 
   FileNameCopy = AllocateCopyPool (StrSize (FileName), FileName);
   if (FileNameCopy == NULL) {
-    DEBUG ((DEBUG_WARN, "OCVFS: Failed to allocate directory name (%a) copy\n", FileName));
+    DEBUG ((DEBUG_WARN, "OCVFS: Failed to allocate directory name (%s) copy\n", FileName));
     return EFI_OUT_OF_RESOURCES;
   }
 
   Status = VirtualDirCreateOverlay (FileNameCopy, ModificationTime, UnderlyingFile, File);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_WARN, "OCVFS: Failed to virtualise directory (%a)\n", FileName));
+    DEBUG ((DEBUG_WARN, "OCVFS: Failed to virtualise directory (%s)\n", FileName));
     FreePool (FileNameCopy);
     return EFI_OUT_OF_RESOURCES;
   }
