@@ -161,6 +161,58 @@ typedef struct {
   UINT64         OemTableId;
 } OC_ACPI_PATCH;
 
+//
+// Firmware memory changed by ACPI modifications.
+//
+typedef struct {
+  //
+  // Memory address.
+  //
+  VOID      *Address;
+  //
+  // Memory size.
+  //
+  UINT32    Size;
+  //
+  // Table signature for logging.
+  //
+  UINT32    Signature;
+  //
+  // Contents provided by the firmware.
+  //
+  UINT8     *Original;
+  //
+  // Contents after ACPI modifications, NULL before AcpiStateCommit.
+  //
+  UINT8     *Patched;
+} OC_ACPI_STATE_ENTRY;
+
+//
+// State permitting to switch between firmware and patched ACPI tables.
+//
+typedef struct {
+  //
+  // Pointer to original RSDP table.
+  //
+  VOID                   *Rsdp;
+  //
+  // List of tracked firmware memory.
+  //
+  OC_ACPI_STATE_ENTRY    *Entries;
+  //
+  // Number of entries.
+  //
+  UINT32                 NumberOfEntries;
+  //
+  // Number of allocated entry slots.
+  //
+  UINT32                 AllocatedEntries;
+  //
+  // Patched tables are currently visible.
+  //
+  BOOLEAN                IsPatched;
+} OC_ACPI_STATE;
+
 /**
   Find ACPI System Tables for later table configuration.
 
@@ -310,6 +362,62 @@ VOID
 AcpiHandleHardwareSignature (
   IN OUT OC_ACPI_CONTEXT  *Context,
   IN     BOOLEAN          Reset
+  );
+
+/**
+  Save firmware ACPI tables prior to modifying them.
+  Must be called right after AcpiInitContext.
+
+  @param[in]  Context     ACPI library context.
+  @param[out] State       ACPI state, valid on success only.
+
+  @retval EFI_SUCCESS           State was saved.
+  @retval EFI_OUT_OF_RESOURCES  Memory allocation failure.
+**/
+EFI_STATUS
+AcpiStateSave (
+  IN  OC_ACPI_CONTEXT  *Context,
+  OUT OC_ACPI_STATE    *State
+  );
+
+/**
+  Record ACPI modifications performed since AcpiStateSave.
+  Must be called after AcpiApplyContext, patched tables remain visible.
+
+  @param[in,out] State    ACPI state.
+
+  @retval EFI_SUCCESS           Modifications were recorded, AcpiStateSwitch may be used.
+  @retval EFI_OUT_OF_RESOURCES  Memory allocation failure, AcpiStateFree must be called.
+**/
+EFI_STATUS
+AcpiStateCommit (
+  IN OUT OC_ACPI_STATE  *State
+  );
+
+/**
+  Make firmware or patched ACPI tables visible. Does not allocate memory.
+
+  @param[in,out] State    ACPI state after AcpiStateCommit.
+  @param[in]     Patched  TRUE for patched tables, FALSE for firmware tables.
+
+  @retval EFI_SUCCESS          Requested tables are now visible.
+  @retval EFI_ALREADY_STARTED  Requested tables were already visible.
+  @retval EFI_WRITE_PROTECTED  Some of the memory could not be written.
+**/
+EFI_STATUS
+AcpiStateSwitch (
+  IN OUT OC_ACPI_STATE  *State,
+  IN     BOOLEAN        Patched
+  );
+
+/**
+  Free ACPI state. Currently visible tables are left unchanged.
+
+  @param[in,out] State    ACPI state.
+**/
+VOID
+AcpiStateFree (
+  IN OUT OC_ACPI_STATE  *State
   );
 
 /**

@@ -19,6 +19,7 @@ buildutil() {
     "ocpasswordgen"
     "ocvalidate"
     "TestBmf"
+    "TestAcpiState"
     "TestCpuFrequency"
     "TestDiskImage"
     "TestHelloWorld"

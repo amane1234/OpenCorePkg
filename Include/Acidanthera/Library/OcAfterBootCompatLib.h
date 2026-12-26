@@ -18,6 +18,8 @@
 #include <Library/OcCryptoLib.h>
 #include <Library/OcCpuLib.h>
 
+#include <Protocol/LoadedImage.h>
+
 /**
   Booter patch structure.
 **/
@@ -67,6 +69,39 @@ typedef struct OC_BOOTER_PATCH_ {
   //
   CONST CHAR8    *Identifier;
 } OC_BOOTER_PATCH;
+
+/**
+  Image events reported to OC_IMAGE_START_HANDLER.
+**/
+typedef enum OC_IMAGE_START_EVENT_ {
+  ///
+  /// Non-Apple image is about to start outside of Apple booter.
+  ///
+  OcImageStartOther,
+  ///
+  /// Apple booter is about to start.
+  ///
+  OcImageStartApple,
+  ///
+  /// Apple booter returned control, e.g. due to boot failure.
+  ///
+  OcImageReturnApple
+} OC_IMAGE_START_EVENT;
+
+/**
+  Image start handler. Called at TPL_APPLICATION from within StartImage regardless
+  of how the image was launched (e.g. from the picker or from another bootloader).
+
+  @param[in] Event        Event type.
+  @param[in] LoadedImage  Loaded image protocol of Apple booter or NULL.
+                          Always NULL for events other than OcImageStartApple.
+**/
+typedef
+VOID
+(*OC_IMAGE_START_HANDLER) (
+  IN OC_IMAGE_START_EVENT       Event,
+  IN EFI_LOADED_IMAGE_PROTOCOL  *LoadedImage  OPTIONAL
+  );
 
 /**
   Apple Boot Compatibility layer configuration.
@@ -179,43 +214,47 @@ typedef struct OC_ABC_SETTINGS_ {
   /// may show "Your Mac OS guest might run unreliably with more than one virtual core."
   /// message when running OpenCore.
   ///
-  BOOLEAN                 ProtectUefiServices;
+  BOOLEAN                   ProtectUefiServices;
   ///
   /// Fix OpenRuntime permissions in the memory map and memory attributes.
   ///
-  BOOLEAN                 SyncRuntimePermissions;
+  BOOLEAN                   SyncRuntimePermissions;
   ///
   /// Use PciRootBridgeIo for resizing GPU BARs
   ///
-  BOOLEAN                 ResizeUsePciRbIo;
+  BOOLEAN                   ResizeUsePciRbIo;
   ///
   /// Reduce GPU BARs for macOS to maximum supported version.
   ///
-  INT8                    ResizeAppleGpuBars;
+  INT8                      ResizeAppleGpuBars;
   ///
   /// List of physical addresses to not be devirtualised by DevirtualiseMmio.
   ///
-  EFI_PHYSICAL_ADDRESS    *MmioWhitelist;
+  EFI_PHYSICAL_ADDRESS      *MmioWhitelist;
   ///
   /// Size of list of physical addresses to not be devirtualised by DevirtualiseMmio.
   ///
-  UINTN                   MmioWhitelistSize;
+  UINTN                     MmioWhitelistSize;
   ///
   /// List of booter patches.
   ///
-  OC_BOOTER_PATCH         *BooterPatches;
+  OC_BOOTER_PATCH           *BooterPatches;
   ///
   /// Size of list of booter patches.
   ///
-  UINT32                  BooterPatchesSize;
+  UINT32                    BooterPatchesSize;
   ///
   /// List of NULL-terminated handlers for TPL_APPLICATION execution within ExitBootServices.
   ///
-  EFI_EVENT_NOTIFY        *ExitBootServicesHandlers;
+  EFI_EVENT_NOTIFY          *ExitBootServicesHandlers;
   ///
   /// List of handler contexts for ExitBootServicesHandlers.
   ///
-  VOID                    **ExitBootServicesHandlerContexts;
+  VOID                      **ExitBootServicesHandlerContexts;
+  ///
+  /// Optional handler for image start events.
+  ///
+  OC_IMAGE_START_HANDLER    ImageStartHandler;
 } OC_ABC_SETTINGS;
 
 /**

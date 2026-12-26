@@ -50,4 +50,5 @@
   AcpiDump.c
   AcpiParser.c
   AcpiParser.h
+  AcpiState.c
   OcAcpiLib.c

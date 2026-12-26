@@ -269,6 +269,8 @@
 		</array>
 		<key>Quirks</key>
 		<dict>
+			<key>AppleOnly</key>
+			<false/>
 			<key>FadtEnableReset</key>
 			<false/>
 			<key>NormalizeHeaders</key>

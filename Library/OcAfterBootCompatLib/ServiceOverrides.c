@@ -1206,6 +1206,19 @@ OcStartImage (
   //
   BootCompat->ServiceState.OldKernelCallGate = 0;
 
+  //
+  // Notify about image start before the memory map is inspected below.
+  // Images started by Apple booter itself (e.g. EfiBootRt) are not reported.
+  //
+  if (  (BootCompat->Settings.ImageStartHandler != NULL)
+     && (BootCompat->ServiceState.AppleBootNestedCount == 0))
+  {
+    BootCompat->Settings.ImageStartHandler (
+                           AppleLoadedImage != NULL ? OcImageStartApple : OcImageStartOther,
+                           AppleLoadedImage
+                           );
+  }
+
   if (AppleLoadedImage != NULL) {
     //
     // Report about macOS being loaded.
@@ -1359,6 +1372,13 @@ OcStartImage (
 
     if (BootCompat->ServiceState.AppleBootNestedCount == 0) {
       AppleRelocationRelease (BootCompat);
+
+      //
+      // Loaded image may already be freed at this point.
+      //
+      if (BootCompat->Settings.ImageStartHandler != NULL) {
+        BootCompat->Settings.ImageStartHandler (OcImageReturnApple, NULL);
+      }
     }
   }
 

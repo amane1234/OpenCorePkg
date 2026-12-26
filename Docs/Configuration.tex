@@ -854,7 +854,7 @@ To compile and disassemble ACPI tables, the \href{https://github.com/acpica/acpi
 developed by \href{https://www.acpica.org}{ACPICA} can be used. A GUI front-end to iASL compiler
 can be downloaded from \href{https://github.com/acidanthera/MaciASL/releases}{Acidanthera/MaciASL}.
 
-ACPI changes apply globally (to every operating system) with the following effective order:
+By default, ACPI changes apply globally (to every operating system) with the following effective order:
 
 \begin{itemize}
 \tightlist
@@ -870,6 +870,10 @@ Applying the changes globally resolves the problems of incorrect operating syste
 detection (consistent with the ACPI specification, not possible before the operating
 system boots), operating system chainloading, and difficult ACPI debugging. Hence,
 more attention may be required when writing changes to \texttt{\_OSI}.
+
+When this is not desired, ACPI changes can be limited to Apple booter by enabling
+the \texttt{AppleOnly} quirk. This does not replace \texttt{\_OSI} checks in ACPI
+tables, which remain the preferred approach.
 
 Applying the patches early makes it possible to write so called ``proxy'' patches,
 where the original method is patched in the original table and is implemented in
@@ -1176,6 +1180,42 @@ patching or the padding of \texttt{NOP} to the remaining area could be considere
 \subsection{Quirks Properties}\label{acpipropsquirks}
 
 \begin{enumerate}
+
+\item
+  \texttt{AppleOnly}\\
+  \textbf{Type}: \texttt{plist\ boolean}\\
+  \textbf{Failsafe}: \texttt{false}\\
+  \textbf{Description}: Expose ACPI changes to Apple booter only.
+
+  All ACPI changes, including \texttt{Add}, \texttt{Delete}, \texttt{Patch},
+  and \texttt{Quirks}, are prepared at the same time and in the same memory as without
+  this option, but the original firmware tables are then made visible again.
+  Patched tables become visible right before Apple booter starts and are hidden
+  if it returns, for example, due to a boot failure.
+
+  \begin{itemize}
+  \tightlist
+  \item The decision is made when an image starts, not when a boot entry is
+  chosen. Apple booter started by another bootloader, such as GRUB, therefore gets
+  the patched tables, while the bootloader itself and other operating systems started
+  by it do not.
+  \item Apple booter is detected by its path, as for other Apple-specific options.
+  Any \texttt{boot.efi} file is considered to be Apple booter.
+  \item Repeated boot attempts do not add tables more than once.
+  \item If the original tables cannot be restored during preparation, the changes
+  remain visible to every operating system, and a warning is logged.
+  \end{itemize}
+
+  \emph{Note 1}: This option only affects ACPI. For SMBIOS refer to
+  \texttt{CustomSMBIOSGuid}. \texttt{DeviceProperties} and \texttt{Booter}
+  options are not affected.
+
+  \emph{Note 2}: Quirks meant for other operating systems, such as
+  \texttt{SyncTableIds}, and changes fixing the firmware for them have no effect
+  outside of macOS when this option is enabled.
+
+  \emph{Note 3}: UEFI tools and drivers see the original firmware tables. Use the
+  \texttt{SysReport} option to obtain both original and patched tables.
 
 \item
   \texttt{FadtEnableReset}\\
@@ -4060,6 +4100,8 @@ cat Kernel.panic | grep macOSProcessedStackshotData |
   This option will create a \texttt{SysReport} directory in the ESP partition
   unless already present. The directory will contain ACPI, SMBIOS, and audio codec dumps.
   Audio codec dumps require an audio backend driver to be loaded.
+  ACPI tables provided by the firmware are saved in the \texttt{ACPI} directory, and the
+  tables with all ACPI changes applied are saved in the \texttt{ACPIPatched} directory.
 
   \emph{Note}: To maintain system integrity, the \texttt{SysReport} option is \textbf{not}
   available in \texttt{RELEASE} builds. Use a \texttt{DEBUG} build if this option is required.

@@ -18,10 +18,18 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/OcAcpiLib.h>
+#include <Library/OcDebugLogLib.h>
+#include <Library/OcFileLib.h>
 #include <Library/OcMiscLib.h>
 #include <Library/OcStringLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+
+//
+// ACPI state used by AppleOnly quirk.
+//
+STATIC OC_ACPI_STATE  mAcpiState;
+STATIC BOOLEAN        mAcpiStateReady;
 
 STATIC
 VOID
@@ -208,6 +216,37 @@ OcAcpiPatchTables (
   }
 }
 
+/**
+  Return to firmware ACPI tables after preparing the patched ones.
+  On failure patched tables stay visible to every operating system,
+  as macOS may not boot without them.
+**/
+STATIC
+VOID
+OcAcpiHidePatchedTables (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = AcpiStateCommit (&mAcpiState);
+  if (!EFI_ERROR (Status)) {
+    Status = AcpiStateSwitch (&mAcpiState, FALSE);
+    if (EFI_ERROR (Status)) {
+      AcpiStateSwitch (&mAcpiState, TRUE);
+    }
+  }
+
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "OC: Cannot hide patched ACPI, patching for every OS - %r\n", Status));
+    AcpiStateFree (&mAcpiState);
+    return;
+  }
+
+  mAcpiStateReady = TRUE;
+  DEBUG ((DEBUG_INFO, "OC: Patched ACPI is ready, reserved for Apple booter\n"));
+}
+
 VOID
 OcLoadAcpiSupport (
   IN OC_STORAGE_CONTEXT  *Storage,
@@ -216,12 +255,22 @@ OcLoadAcpiSupport (
 {
   EFI_STATUS       Status;
   OC_ACPI_CONTEXT  Context;
+  BOOLEAN          AppleOnly;
 
   Status = AcpiInitContext (&Context);
 
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "OC: Failed to initialize ACPI support - %r\n", Status));
     return;
+  }
+
+  AppleOnly = Config->Acpi.Quirks.AppleOnly;
+  if (AppleOnly) {
+    Status = AcpiStateSave (&Context, &mAcpiState);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_WARN, "OC: Cannot save ACPI state, patching for every OS - %r\n", Status));
+      AppleOnly = FALSE;
+    }
   }
 
   OcAcpiDeleteTables (Config, &Context);
@@ -262,4 +311,114 @@ OcLoadAcpiSupport (
   AcpiApplyContext (&Context);
 
   AcpiFreeContext (&Context);
+
+  if (AppleOnly) {
+    OcAcpiHidePatchedTables ();
+  }
+}
+
+VOID
+OcAcpiImageStartHandler (
+  IN OC_IMAGE_START_EVENT       Event,
+  IN EFI_LOADED_IMAGE_PROTOCOL  *LoadedImage  OPTIONAL
+  )
+{
+  EFI_STATUS  Status;
+
+  if (!mAcpiStateReady) {
+    return;
+  }
+
+  switch (Event) {
+    case OcImageStartApple:
+      Status = AcpiStateSwitch (&mAcpiState, TRUE);
+      DEBUG ((
+        EFI_ERROR (Status) ? DEBUG_ERROR : DEBUG_INFO,
+        "OC: Using patched ACPI for Apple booter - %r\n",
+        Status
+        ));
+      if (LoadedImage != NULL) {
+        DebugPrintDevicePath (DEBUG_INFO, "OC: Apple booter path", LoadedImage->FilePath);
+      }
+
+      break;
+
+    case OcImageReturnApple:
+      Status = AcpiStateSwitch (&mAcpiState, FALSE);
+      DEBUG ((
+        EFI_ERROR (Status) ? DEBUG_ERROR : DEBUG_INFO,
+        "OC: Apple booter returned, using firmware ACPI - %r\n",
+        Status
+        ));
+      break;
+
+    default:
+      DEBUG ((DEBUG_INFO, "OC: Using %a ACPI for non-Apple image\n", mAcpiState.IsPatched ? "patched" : "firmware"));
+      break;
+  }
+}
+
+VOID
+OcAcpiLoadPatchedReport (
+  IN OC_GLOBAL_CONFIG  *Config,
+  IN EFI_HANDLE        LoadHandle  OPTIONAL
+  )
+{
+  EFI_STATUS         Status;
+  EFI_FILE_PROTOCOL  *Fs;
+  EFI_FILE_PROTOCOL  *Report;
+
+  if ((LoadHandle == NULL) || !Config->Misc.Debug.SysReport) {
+    return;
+  }
+
+  //
+  // Use the same volume as the main report.
+  //
+  Fs = OcLocateRootVolume (LoadHandle, NULL);
+  if (Fs == NULL) {
+    Status = OcFindWritableFileSystem (&Fs);
+    if (EFI_ERROR (Status)) {
+      return;
+    }
+  }
+
+  Status = OcSafeFileOpen (
+             Fs,
+             &Report,
+             L"SysReport\\ACPIPatched",
+             EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE,
+             EFI_FILE_DIRECTORY
+             );
+  if (!EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_INFO, "OC: Patched ACPI report is already created, skipping\n"));
+    Report->Close (Report);
+    Fs->Close (Fs);
+    return;
+  }
+
+  Status = OcSafeFileOpen (
+             Fs,
+             &Report,
+             L"SysReport\\ACPIPatched",
+             EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
+             EFI_FILE_DIRECTORY
+             );
+  if (!EFI_ERROR (Status)) {
+    if (mAcpiStateReady) {
+      AcpiStateSwitch (&mAcpiState, TRUE);
+    }
+
+    Status = AcpiDumpTables (Report);
+
+    if (mAcpiStateReady) {
+      AcpiStateSwitch (&mAcpiState, FALSE);
+    }
+
+    Report->Close (Report);
+  }
+
+  DEBUG ((DEBUG_INFO, "OC: Patched ACPI dumping - %r\n", Status));
+
+  Fs->Close (Fs);
 }

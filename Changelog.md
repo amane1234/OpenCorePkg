@@ -20,6 +20,8 @@ Ersiter
 - Fixed NVRAM reset and CleanNvram reporting success when variables could not be deleted, and rebooting after a failed emulated NVRAM reset
 - Fixed device property database updates leaving partially written NVRAM chunks and dropping the existing protocol when reinstalling failed
 - Fixed hibernate wake accepting a key or signature of the wrong size and an unverified `boot-image` rewrite
+- Added `AppleOnly` ACPI quirk to expose ACPI changes to Apple booter only and to return to firmware tables when it fails
+- Added patched ACPI tables to `SysReport`
 
 #### v1.0.8
 - Fixed macrecovery utility on Windows, thx @pzhlkj6612

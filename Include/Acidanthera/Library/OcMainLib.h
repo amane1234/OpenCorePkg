@@ -15,6 +15,7 @@
 #define OC_MAIN_LIB
 
 #include <Library/BaseOverflowLib.h>
+#include <Library/OcAfterBootCompatLib.h>
 #include <Library/OcAppleKernelLib.h>
 #include <Library/OcBootManagementLib.h>
 #include <Library/OcConfigurationLib.h>
@@ -83,6 +84,31 @@ VOID
 OcLoadAcpiSupport (
   IN OC_STORAGE_CONTEXT  *Storage,
   IN OC_GLOBAL_CONFIG    *Config
+  );
+
+/**
+  Expose patched ACPI tables to Apple booter only.
+  Does nothing until OcLoadAcpiSupport is called with AppleOnly quirk enabled.
+
+  @param[in]  Event        Image start event.
+  @param[in]  LoadedImage  Loaded image protocol of Apple booter or NULL.
+**/
+VOID
+OcAcpiImageStartHandler (
+  IN OC_IMAGE_START_EVENT       Event,
+  IN EFI_LOADED_IMAGE_PROTOCOL  *LoadedImage  OPTIONAL
+  );
+
+/**
+  Dump patched ACPI tables next to the original ones in the system report.
+
+  @param[in]  Config      OpenCore configuration.
+  @param[in]  LoadHandle  OpenCore loading handle.
+**/
+VOID
+OcAcpiLoadPatchedReport (
+  IN OC_GLOBAL_CONFIG  *Config,
+  IN EFI_HANDLE        LoadHandle  OPTIONAL
   );
 
 /**

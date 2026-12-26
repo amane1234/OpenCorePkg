@@ -845,6 +845,10 @@ OcLoadBooterUefiSupport (
   AbcSettings.ExitBootServicesHandlers        = mOcExitBootServicesHandlers;
   AbcSettings.ExitBootServicesHandlerContexts = mOcExitBootServicesContexts;
 
+  if (Config->Acpi.Quirks.AppleOnly) {
+    AbcSettings.ImageStartHandler = OcAcpiImageStartHandler;
+  }
+
   OcAbcInitialize (&AbcSettings, CpuInfo);
 }
 

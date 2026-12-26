@@ -153,6 +153,9 @@ OcMain (
   DEBUG_CODE_END ();
   DEBUG ((DEBUG_INFO, "OC: OcLoadAcpiSupport...\n"));
   OcLoadAcpiSupport (&mOpenCoreStorage, &mOpenCoreConfiguration);
+  DEBUG_CODE_BEGIN ();
+  OcAcpiLoadPatchedReport (&mOpenCoreConfiguration, mStorageHandle);
+  DEBUG_CODE_END ();
   DEBUG ((DEBUG_INFO, "OC: OcLoadPlatformSupport...\n"));
   OcLoadPlatformSupport (&mOpenCoreConfiguration, &mOpenCoreCpuInfo);
   DEBUG ((DEBUG_INFO, "OC: OcLoadDevPropsSupport...\n"));
