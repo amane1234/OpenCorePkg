@@ -156,7 +156,10 @@ PanicExpand (
   AllocatedSize = 0;
   CurrentSize   = 0;
 
-  TmpSize = EncodedStart - EncodedStart;
+  //
+  // Only the list of loaded kexts is encoded.
+  //
+  TmpSize = EncodedStart - Encoded;
 
   if (!PanicExpandPutBuf (&Expanded, &AllocatedSize, &CurrentSize, Encoded, TmpSize)) {
     return NULL;
@@ -325,5 +328,5 @@ OcReadApplePanicLog (
 
   *PanicSize = (UINT32)TmpDataSize;
 
-  return TmpData;
+  return PanicData;
 }

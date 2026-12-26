@@ -104,17 +104,22 @@ OcGetArgumentFromCmd (
   CHAR8  *Str;
   CHAR8  *StrEnd;
 
-  Str = AsciiStrStr (CommandLine, Argument);
-
   //
-  // Invalidate found boot arg if:
+  // Skip found boot arg and continue the search if:
   // - it is neither the beginning of Cmd, nor has space prefix            -> boot arg is a suffix of another arg
   // - it has neither space suffix, nor \0 suffix, and does not end with = -> boot arg is a prefix of another arg
   //
-  if (!Str || ((Str != CommandLine) && (*(Str - 1) != ' ')) ||
-      ((Str[ArgumentLength] != ' ') && (Str[ArgumentLength] != '\0') &&
-       (Str[ArgumentLength - 1] != '=')))
+  Str = AsciiStrStr (CommandLine, Argument);
+  while (  (Str != NULL)
+        && (  ((Str != CommandLine) && (*(Str - 1) != ' '))
+           || (  (Str[ArgumentLength] != ' ')
+              && (Str[ArgumentLength] != '\0')
+              && (Str[ArgumentLength - 1] != '='))))
   {
+    Str = AsciiStrStr (Str + 1, Argument);
+  }
+
+  if (Str == NULL) {
     return NULL;
   }
 
@@ -329,11 +334,12 @@ OcCheckArgumentFromEnv (
       Last               = Options[LastIndex];
       Options[LastIndex] = '\0';
 
-      UnicodeStrToAsciiStrS (Options, BootArgsVar, BOOT_LINE_LENGTH);
-
-      ArgValue = OcGetArgumentFromCmd (BootArgsVar, Argument, ArgumentLength, &ArgValueLength);
-      if (ArgValue != NULL) {
-        HasArgument = TRUE;
+      Status = UnicodeStrToAsciiStrS (Options, BootArgsVar, BOOT_LINE_LENGTH);
+      if (!EFI_ERROR (Status)) {
+        ArgValue = OcGetArgumentFromCmd (BootArgsVar, Argument, ArgumentLength, &ArgValueLength);
+        if (ArgValue != NULL) {
+          HasArgument = TRUE;
+        }
       }
 
       //
@@ -370,10 +376,15 @@ OcCheckArgumentFromEnv (
   }
 
   if (HasArgument && (Value != NULL)) {
-    *Value = AllocateCopyPool (AsciiStrnSizeS (ArgValue, ArgValueLength), ArgValue);
+    *Value = AllocateCopyPool (ArgValueLength + 1, ArgValue);
     if (*Value == NULL) {
       return FALSE;
     }
+
+    //
+    // The value may be followed by other arguments.
+    //
+    (*Value)[ArgValueLength] = '\0';
   }
 
   return HasArgument;
@@ -579,11 +590,18 @@ OcParseVars (
           State     = PARSE_VARS_VALUE;
         } else if (((State != PARSE_VARS_QUOTED_VALUE) || (QuoteChar == L'"')) && (Ch == L'\\')) {
           NewPos = (UINT8 *)Pos + ((StringFormat == OcStringFormatUnicode) ? sizeof (CHAR16) : sizeof (CHAR8));
-          NewCh  = (StringFormat == OcStringFormatUnicode) ? *((CHAR16 *)Pos) : *((CHAR8 *)Pos);
+          NewCh  = (StringFormat == OcStringFormatUnicode) ? *((CHAR16 *)NewPos) : *((CHAR8 *)NewPos);
           //
           // https://www.gnu.org/software/bash/manual/html_node/Double-Quotes.html
           //
-          if ((State != PARSE_VARS_QUOTED_VALUE) || (NewCh == '"') || (NewCh == '\\') || (NewCh == '$') || (NewCh == '`')) {
+          if (NewCh == '\n') {
+            //
+            // Line continuation, discard both characters.
+            //
+            SHIFT_TOKEN (Pos, Value, 2 * ((StringFormat == OcStringFormatUnicode) ? sizeof (CHAR16) : sizeof (CHAR8)));
+            Pos = NewPos;
+            Ch  = NewCh;
+          } else if ((State != PARSE_VARS_QUOTED_VALUE) || (NewCh == '"') || (NewCh == '\\') || (NewCh == '$') || (NewCh == '`')) {
             SHIFT_TOKEN (Pos, Value, (StringFormat == OcStringFormatUnicode) ? sizeof (CHAR16) : sizeof (CHAR8));
             Pos = NewPos;
             Ch  = NewCh;

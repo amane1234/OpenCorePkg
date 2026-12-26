@@ -87,7 +87,9 @@ InternalAddEntriesFromProtocol (
 
   ASSERT (!AddEntriesContext->CreateForHotKey || AddEntriesContext->CreateDefault);
 
-  Status = EFI_NOT_FOUND;
+  Entries    = NULL;
+  NumEntries = 0;
+  Status     = EFI_NOT_FOUND;
   if (BootEntryProtocol->GetBootEntries) {
     Status = BootEntryProtocol->GetBootEntries (
                                   PickerContext,
@@ -111,6 +113,7 @@ InternalAddEntriesFromProtocol (
   for (EntryIndex = 0; EntryIndex < NumEntries; EntryIndex++) {
     if (Entries[EntryIndex].Id == NULL) {
       DEBUG ((DEBUG_WARN, "BEP: Entry->Id is required, ignoring entry.\n"));
+      continue;
     }
 
     if ((AddEntriesContext->DefaultEntryId == NULL) ||
@@ -141,7 +144,7 @@ InternalAddEntriesFromProtocol (
         // matches, e.g. older versions of Linux kernel, are normal.
         //
         if (AddEntriesContext->CreateDefault) {
-          return FALSE;
+          break;
         }
       }
     } else {

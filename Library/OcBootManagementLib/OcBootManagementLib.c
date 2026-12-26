@@ -579,6 +579,7 @@ OcRunFirmwareApplication (
                        0,
                        &NewHandle
                        );
+    FreePool (Dp);
     if (EFI_ERROR (Status)) {
       Status = EFI_INVALID_PARAMETER;
     }
@@ -655,6 +656,7 @@ OcRunFirmwareApplicationWithLoadOptions (
   Status      = gBS->HandleProtocol (NewHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&LoadedImage);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "OCB: Failed to get LoadedImage for app - %r\n", Status));
+    gBS->UnloadImage (NewHandle);
     return Status;
   }
 

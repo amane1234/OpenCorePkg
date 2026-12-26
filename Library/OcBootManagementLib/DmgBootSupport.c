@@ -323,6 +323,7 @@ InternalLoadDmg (
   )
 {
   EFI_DEVICE_PATH_PROTOCOL  *DevPath;
+  EFI_DEVICE_PATH_PROTOCOL  *BootEntryDevicePath;
 
   EFI_STATUS  Status;
   BOOLEAN     Result;
@@ -343,6 +344,12 @@ InternalLoadDmg (
 
   ASSERT (Context != NULL);
 
+  //
+  // Original path belongs to the boot entry, do not leave it in the context on failure.
+  //
+  BootEntryDevicePath = Context->DevicePath;
+  Context->DevicePath = NULL;
+
   if (DmgPreloadContext->DmgContext != NULL) {
     Context->DmgContext = DmgPreloadContext->DmgContext;
     DmgFileSize         = DmgPreloadContext->DmgFileSize;
@@ -351,7 +358,7 @@ InternalLoadDmg (
       DmgFile     = DmgPreloadContext->DmgFile;
       DmgFileSize = DmgPreloadContext->DmgFileSize;
     } else {
-      DevPath = Context->DevicePath;
+      DevPath = BootEntryDevicePath;
       Status  = OcOpenFileByDevicePath (
                   &DevPath,
                   &DmgDir,
@@ -359,8 +366,8 @@ InternalLoadDmg (
                   EFI_FILE_DIRECTORY
                   );
       if (EFI_ERROR (Status)) {
-        DevPathText = ConvertDevicePathToText (Context->DevicePath, FALSE, FALSE);
-        DEBUG ((DEBUG_INFO, "OCB: Failed to open DMG directory %s\n", DevPathText));
+        DevPathText = ConvertDevicePathToText (BootEntryDevicePath, FALSE, FALSE);
+        DEBUG ((DEBUG_INFO, "OCB: Failed to open DMG directory %s\n", DevPathText != NULL ? DevPathText : L"<null>"));
         if (DevPathText != NULL) {
           FreePool (DevPathText);
         }
@@ -370,8 +377,8 @@ InternalLoadDmg (
 
       DmgFileInfo = InternalFindFirstDmgFileName (DmgDir, &DmgFileNameLen);
       if (DmgFileInfo == NULL) {
-        DevPathText = ConvertDevicePathToText (Context->DevicePath, FALSE, FALSE);
-        DEBUG ((DEBUG_INFO, "OCB: Unable to find any DMG at %s\n"));
+        DevPathText = ConvertDevicePathToText (BootEntryDevicePath, FALSE, FALSE);
+        DEBUG ((DEBUG_INFO, "OCB: Unable to find any DMG at %s\n", DevPathText != NULL ? DevPathText : L"<null>"));
         if (DevPathText != NULL) {
           FreePool (DevPathText);
         }
@@ -418,6 +425,15 @@ InternalLoadDmg (
     Context->DmgContext = AllocatePool (sizeof (*Context->DmgContext));
     if (Context->DmgContext == NULL) {
       DEBUG ((DEBUG_INFO, "OCB: Failed to allocate DMG context\n"));
+      DmgFile->Close (DmgFile);
+
+      if (DmgPreloadContext->DmgFile == NULL) {
+        FreePool (DmgFileInfo);
+        DmgDir->Close (DmgDir);
+      } else if (DmgPreloadContext->ChunklistBuffer != NULL) {
+        FreePool (DmgPreloadContext->ChunklistBuffer);
+      }
+
       return NULL;
     }
 
@@ -431,6 +447,8 @@ InternalLoadDmg (
       if (DmgPreloadContext->DmgFile == NULL) {
         FreePool (DmgFileInfo);
         DmgDir->Close (DmgDir);
+      } else if (DmgPreloadContext->ChunklistBuffer != NULL) {
+        FreePool (DmgPreloadContext->ChunklistBuffer);
       }
 
       FreePool (Context->DmgContext);
@@ -532,7 +550,7 @@ InternalUnloadDmg (
       DmgLoadContext->DmgContext,
       DmgLoadContext->BlockIoHandle
       );
-    OcAppleDiskImageFreeContext (DmgLoadContext->DmgContext);
+    OcAppleDiskImageFreeFile (DmgLoadContext->DmgContext);
     FreePool (DmgLoadContext->DmgContext);
     DmgLoadContext->DevicePath = NULL;
     //

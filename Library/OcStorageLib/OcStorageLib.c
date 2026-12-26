@@ -516,9 +516,10 @@ OcStorageGetInfo (
     // Set onstorage path.
     //
     *StoragePath = FileDevicePath (NULL, FullPath);
+    FreePool (FullPath);
     if (*StoragePath == NULL) {
       FreePool (*DevicePath);
-      FreePool (FullPath);
+      *DevicePath = NULL;
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -535,6 +536,7 @@ OcStorageGetInfo (
   *StoragePath = DuplicateDevicePath (Context->DummyFilePath);
   if (*StoragePath == NULL) {
     FreePool (*DevicePath);
+    *DevicePath = NULL;
     return EFI_OUT_OF_RESOURCES;
   }
 

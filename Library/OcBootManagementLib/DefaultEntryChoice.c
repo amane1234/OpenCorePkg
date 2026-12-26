@@ -857,19 +857,15 @@ OcSetDefaultBootEntry (
                 FALSE
                 );
 
+  //
+  // Prefer an existing matching option. Otherwise Boot0080 is going to be (re)created,
+  // so remember its current position in BootOrder.
+  //
   MatchedEntry    = FALSE;
   BootChosenIndex = BootOrderCount;
   for (Index = 0; Index < BootOrderCount; ++Index) {
     if (BootOrder[Index] == 0x80) {
       BootChosenIndex = Index;
-    }
-
-    if (MatchedEntry) {
-      if (BootChosenIndex != BootOrderCount) {
-        break;
-      }
-
-      continue;
     }
 
     LoadOption = OcGetBootOptionData (
@@ -931,6 +927,11 @@ OcSetDefaultBootEntry (
     }
 
     FreePool (LoadOption);
+
+    if (MatchedEntry) {
+      BootChosenIndex = Index;
+      break;
+    }
   }
 
   if (!MatchedEntry) {
@@ -990,7 +991,7 @@ OcSetDefaultBootEntry (
       }
 
       if (IsOverflow) {
-        DEBUG ((DEBUG_ERROR, "OCB: Overflowing option id size (%u)\n", LoadOptionIdSize));
+        DEBUG ((DEBUG_ERROR, "OCB: Overflowing option id size (%u)\n", (UINT32)LoadOptionIdSize));
         if (BootOrder != NULL) {
           FreePool (BootOrder);
         }
@@ -1004,6 +1005,10 @@ OcSetDefaultBootEntry (
     LoadOption = AllocatePool (LoadOptionSize);
     if (LoadOption == NULL) {
       DEBUG ((DEBUG_INFO, "OCB: Failed to allocate default option (%u)\n", (UINT32)LoadOptionSize));
+      if (UnmanagedBootDevPath != NULL) {
+        FreePool (UnmanagedBootDevPath);
+      }
+
       if (BootOrder != NULL) {
         FreePool (BootOrder);
       }
@@ -1103,7 +1108,10 @@ OcSetDefaultBootEntry (
     }
   } else {
     DEBUG ((DEBUG_INFO, "OCB: Matched default entry in BootOrder\n"));
-    BootChosenIndex = Index;
+
+    if (UnmanagedBootDevPath != NULL) {
+      FreePool (UnmanagedBootDevPath);
+    }
   }
 
   //
@@ -1218,7 +1226,7 @@ InternalGetBoostrapOptionData (
                        *LoadOptionSize
                        );
     if (CurrDevicePath == NULL) {
-      FreePool (CurrDevicePath);
+      FreePool (CurrLoadOption);
       continue;
     }
 
@@ -1285,7 +1293,7 @@ InternalRegisterBootstrapBootOption (
 
   DevicePath = AppendFileNameDevicePath (DevicePath, (CHAR16 *)FilePath);
   if (DevicePath == NULL) {
-    DEBUG ((DEBUG_INFO, "OCB: Failed to append %s loader path for boot option - %r\n", FilePath));
+    DEBUG ((DEBUG_INFO, "OCB: Failed to append %s loader path for boot option\n", FilePath));
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -1327,6 +1335,7 @@ InternalRegisterBootstrapBootOption (
     BootOrder = AllocateZeroPool (BootOrderSize + sizeof (UINT16));
     if (BootOrder == NULL) {
       DEBUG ((DEBUG_INFO, "OCB: Failed to allocate boot order\n"));
+      FreePool (DevicePath);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1341,6 +1350,7 @@ InternalRegisterBootstrapBootOption (
     if (EFI_ERROR (Status) || (BootOrderSize == 0) || (BootOrderSize % sizeof (UINT16) != 0)) {
       DEBUG ((DEBUG_INFO, "OCB: Failed to obtain boot order %u - %r\n", (UINT32)BootOrderSize, Status));
       FreePool (BootOrder);
+      FreePool (DevicePath);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1366,7 +1376,7 @@ InternalRegisterBootstrapBootOption (
     DEBUG_INFO,
     "OCB: %a existing option at Boot%04x, %a\n",
     CurrOptionExists ? "Have" : "No",
-    BootOrder != NULL ? BootOrder[1] : 0,
+    CurrOptionExists ? BootOptionIndex : 0,
     CurrOptionValid ? "valid" : "invalid"
     ));
 
@@ -1416,6 +1426,10 @@ InternalRegisterBootstrapBootOption (
     if (Option == NULL) {
       DEBUG ((DEBUG_INFO, "OCB: Failed to allocate boot option (%u)\n", (UINT32)OptionSize));
       FreePool (DevicePath);
+      if (BootOrder != NULL) {
+        FreePool (BootOrder);
+      }
+
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1435,13 +1449,19 @@ InternalRegisterBootstrapBootOption (
                     );
 
     FreePool (Option);
-    FreePool (DevicePath);
 
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_INFO, "OCB: Failed to store boot option - %r\n", Status));
+      FreePool (DevicePath);
+      if (BootOrder != NULL) {
+        FreePool (BootOrder);
+      }
+
       return Status;
     }
   }
+
+  FreePool (DevicePath);
 
   if (BootOrderSize != 0) {
     if (BootOrder[1] == BootOptionIndex) {
@@ -1491,7 +1511,7 @@ InternalRegisterBootstrapBootOption (
   }
 
   DEBUG ((DEBUG_INFO, "OCB: Wrote new boot order with boot option - %r\n", Status));
-  return EFI_SUCCESS;
+  return Status;
 }
 
 EFI_STATUS
@@ -1564,6 +1584,7 @@ InternalLoadBootEntry (
   EntryDataSize      = 0;
   StorageHandle      = NULL;
   StoragePath        = NULL;
+  DevicePath         = NULL;
   *CustomFreeContext = NULL;
   ZeroMem (&DmgPreloadContext, sizeof (DmgPreloadContext));
 
@@ -1598,25 +1619,42 @@ InternalLoadBootEntry (
      || BootEntry->IsFolder)
   {
     if (Context->DmgLoading == OcDmgLoadingDisabled) {
-      return EFI_SECURITY_VIOLATION;
+      if (DmgPreloadContext.DmgFile != NULL) {
+        DmgPreloadContext.DmgFile->Close (DmgPreloadContext.DmgFile);
+      }
+
+      if (DmgPreloadContext.ChunklistBuffer != NULL) {
+        FreePool (DmgPreloadContext.ChunklistBuffer);
+      }
+
+      Status = EFI_SECURITY_VIOLATION;
+    } else {
+      DmgLoadContext->DevicePath = BootEntry->DevicePath;
+      DevicePath                 = InternalLoadDmg (
+                                     DmgLoadContext,
+                                     Context->DmgLoading,
+                                     &DmgPreloadContext
+                                     );
+      Status = DevicePath != NULL ? EFI_SUCCESS : EFI_UNSUPPORTED;
     }
 
-    DmgLoadContext->DevicePath = BootEntry->DevicePath;
-    DevicePath                 = InternalLoadDmg (
-                                   DmgLoadContext,
-                                   Context->DmgLoading,
-                                   &DmgPreloadContext
-                                   );
-    if (DevicePath == NULL) {
-      return EFI_UNSUPPORTED;
+    if (EFI_ERROR (Status)) {
+      if (EntryData != NULL) {
+        FreePool (EntryData);
+      }
+
+      if (BootEntry->CustomFree != NULL) {
+        BootEntry->CustomFree (*CustomFreeContext);
+      }
+
+      return Status;
     }
   } else if (BootEntry->CustomRead == NULL) {
     DevicePath = BootEntry->DevicePath;
   }
 
   DEBUG_CODE_BEGIN ();
-  ASSERT (DevicePath != NULL);
-  UnicodeDevicePath = ConvertDevicePathToText (DevicePath, FALSE, FALSE);
+  UnicodeDevicePath = DevicePath != NULL ? ConvertDevicePathToText (DevicePath, FALSE, FALSE) : NULL;
   DEBUG ((
     DEBUG_INFO,
     "OCB: Perform boot %s to dp %s (%p/%u)\n",
