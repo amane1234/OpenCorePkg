@@ -155,6 +155,21 @@ FindAttr (
   IN UINT32     Type
   );
 
+/**
+  Get amount of bytes available in the file record starting from the pointer.
+
+  @param[in]  Attr     Attribute iterator.
+  @param[in]  Pointer  Pointer inside base or extension file record.
+
+  @return  Amount of bytes till the end of the file record.
+  @retval  0  Pointer does not belong to any file record of the iterator.
+**/
+UINT64
+GetRemainingRecordSize (
+  IN CONST NTFS_ATTR  *Attr,
+  IN CONST UINT8      *Pointer
+  );
+
 EFI_STATUS
 EFIAPI
 InitFile (

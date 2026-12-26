@@ -113,6 +113,8 @@ FileOpen (
   Length = StrnLenS (CleanPath, MAX_PATH);
   if (Length == MAX_PATH) {
     DEBUG ((DEBUG_INFO, "NTFS: CleanPath is too long.\n"));
+    FreePool (NewFile->Path);
+    FreePool (NewFile);
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -218,7 +220,7 @@ FileReadDir (
     Status = NtfsDir (File->FileSystem, File->Path, File->FileSystem->CFIData, DIR_HOOK);
   }
 
-  if (mIndexCounter >= 0) {
+  if ((mIndexCounter >= 0) && (!EFI_ERROR (Status) || (Status == EFI_NOT_FOUND))) {
     //
     // No entries left
     //
@@ -243,7 +245,7 @@ FileReadDir (
     TmpFile->FileSystem = File->FileSystem;
     CopyMem (&TmpFile->EfiFile, &File->FileSystem->EfiFile, sizeof (EFI_FILE_PROTOCOL));
 
-    if ((MAX_PATH - Length) < StrSize (Info->FileName)) {
+    if ((MAX_PATH - Length) < StrLen (Info->FileName) + 1U) {
       DEBUG ((DEBUG_INFO, "NTFS: FileName is too long.\n"));
       FreePool (TmpFile);
       return EFI_OUT_OF_RESOURCES;
@@ -262,6 +264,11 @@ FileReadDir (
 
     FreeFile (&TmpFile->RootFile);
     FreePool (TmpFile);
+
+    //
+    // Cached entries are looked up by the directory path.
+    //
+    Path[Length] = L'\0';
   }
 
   if (*Size < Info->Size) {
@@ -291,6 +298,7 @@ Read (
 {
   EFI_STATUS  Status;
   UINT64      Remaining;
+  UINTN       Initialized;
   NTFS_FILE   *BaseMftRecord;
 
   ASSERT (File != NULL);
@@ -309,8 +317,21 @@ Read (
   Status = ReadAttr (&BaseMftRecord->Attr, Data, File->Offset, *Size);
   if (EFI_ERROR (Status)) {
     *Size = 0;
+    //
+    // Failed iterator is not usable, prepare it for the next read.
+    //
     FreeAttr (&BaseMftRecord->Attr);
+    LocateAttr (&BaseMftRecord->Attr, BaseMftRecord, AT_DATA);
     return Status;
+  }
+
+  //
+  // Data past the initialised size is allocated on disk, but is defined to be zero.
+  //
+  if (File->Offset + *Size > BaseMftRecord->InitializedDataSize) {
+    Initialized = BaseMftRecord->InitializedDataSize > File->Offset ?
+                  (UINTN)(BaseMftRecord->InitializedDataSize - File->Offset) : 0;
+    ZeroMem ((UINT8 *)Data + Initialized, *Size - Initialized);
   }
 
   File->Offset += *Size;
@@ -390,7 +411,6 @@ FileClose (
 
   if (--File->RefCount == 0) {
     FreeFile (&File->RootFile);
-    FreeFile (&File->MftFile);
 
     if (File->Path != NULL) {
       FreePool (File->Path);

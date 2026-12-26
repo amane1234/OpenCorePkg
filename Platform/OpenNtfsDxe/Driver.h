@@ -18,6 +18,10 @@
 #define MINIMUM_FS_INFO_LENGTH  (sizeof (EFI_FILE_SYSTEM_INFO) + MAX_PATH * sizeof(CHAR16))
 #define ATTRIBUTES_END_MARKER   0xFFFFFFFF
 #define MAX_FILE_SIZE           (MAX_UINT32 & ~7ULL)
+///
+/// Units used to store positions of file record halves in the attribute list of $MFT.
+///
+#define MFT_POSITION_UNIT       512
 #define S_FILENAME              0x3
 #define S_SYMLINK               0xC
 
@@ -621,6 +625,7 @@ typedef struct {
 typedef struct _NTFS_FILE {
   UINT8            *FileRecord;
   UINT64           DataAttributeSize;
+  UINT64           InitializedDataSize;
   UINT64           CreationTime;
   UINT64           AlteredTime;
   UINT64           ReadTime;

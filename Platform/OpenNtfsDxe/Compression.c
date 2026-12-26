@@ -221,6 +221,11 @@ DecompressBlock (
             return Status;
           }
 
+          if (BlockLength < 2U) {
+            DEBUG ((DEBUG_INFO, "NTFS: Truncated back-reference.\n"));
+            return EFI_VOLUME_CORRUPTED;
+          }
+
           BlockLength -= 2U;
 
           if (ClearTextPointer == 0) {
@@ -379,13 +384,15 @@ ReadCompressedBlock (
   IN  UINTN    BlocksTotal
   )
 {
-  EFI_STATUS  Status;
-  UINTN       SpareBlocks;
-  UINT64      SpareClusters;
-  UINT64      BlocksPerCluster;
-  UINT64      ClustersPerBlock;
-  UINT64      ClearTextClusters;
-  UINTN       ClusterSize;
+  EFI_STATUS    Status;
+  UINTN         SpareBlocks;
+  UINT64        SpareClusters;
+  UINT64        BlocksPerCluster;
+  UINT64        ClustersPerBlock;
+  UINT64        ClearTextClusters;
+  UINT64        ClearTextLcn;
+  UNIT_ELEMENT  *Element;
+  UINTN         ClusterSize;
 
   ASSERT (Runlist != NULL);
 
@@ -486,7 +493,12 @@ ReadCompressedBlock (
       }
 
       while ((Runlist->Unit.Head < Runlist->Unit.Tail) && (SpareClusters != 0)) {
-        ClearTextClusters = Runlist->Unit.Elements[Runlist->Unit.Head].Vcn - Runlist->TargetVcn;
+        //
+        // Elements hold positions of the end of the data runs.
+        //
+        Element           = &Runlist->Unit.Elements[Runlist->Unit.Head];
+        ClearTextClusters = Element->Vcn - Runlist->TargetVcn;
+        ClearTextLcn      = Element->Lcn - ClearTextClusters;
         if (ClearTextClusters > SpareClusters) {
           ClearTextClusters = SpareClusters;
         }
@@ -500,7 +512,7 @@ ReadCompressedBlock (
 
           Status = DiskRead (
                      Runlist->Unit.FileSystem,
-                     Runlist->Unit.Elements[Runlist->Unit.Head].Lcn * ClusterSize,
+                     ClearTextLcn * ClusterSize,
                      (UINTN)(ClearTextClusters * ClusterSize),
                      Dest
                      );
@@ -513,7 +525,9 @@ ReadCompressedBlock (
         }
 
         SpareClusters -= ClearTextClusters;
-        ++Runlist->Unit.Head;
+        if (Runlist->TargetVcn >= Element->Vcn) {
+          ++Runlist->Unit.Head;
+        }
       }
 
       if (SpareClusters != 0) {

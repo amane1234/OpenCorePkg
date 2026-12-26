@@ -27,7 +27,6 @@ NtfsDir (
   Dir = NULL;
 
   CopyMem (&File->RootFile, FileSystem->RootIndex, sizeof (File->RootFile));
-  CopyMem (&File->MftFile, FileSystem->MftStart, sizeof (File->MftFile));
 
   Status = FsHelpFindFile (
              Path,
@@ -62,7 +61,6 @@ NtfsOpen (
   BaseMftRecord = NULL;
 
   CopyMem (&File->RootFile, File->FileSystem->RootIndex, sizeof (File->RootFile));
-  CopyMem (&File->MftFile, File->FileSystem->MftStart, sizeof (File->MftFile));
 
   Status = FsHelpFindFile (
              File->Path,
@@ -213,6 +211,7 @@ NtfsMount (
 
   Status = InitFile (&RootFile->RootFile, ROOT_FILE);
   if (EFI_ERROR (Status)) {
+    FreeAttr (&RootFile->MftFile.Attr);
     FreePool (RootFile->MftFile.FileRecord);
     FreePool (RootFile);
     return Status;
@@ -343,6 +342,33 @@ InitAttr (
   return EFI_SUCCESS;
 }
 
+UINT64
+GetRemainingRecordSize (
+  IN CONST NTFS_ATTR  *Attr,
+  IN CONST UINT8      *Pointer
+  )
+{
+  CONST UINT8  *Record;
+  UINTN        FileRecordSize;
+
+  ASSERT (Attr != NULL);
+  ASSERT (Pointer != NULL);
+
+  FileRecordSize = Attr->BaseMftRecord->File->FileSystem->FileRecordSize;
+
+  Record = Attr->BaseMftRecord->FileRecord;
+  if ((Pointer >= Record) && (Pointer < Record + FileRecordSize)) {
+    return FileRecordSize - (Pointer - Record);
+  }
+
+  Record = Attr->ExtensionMftRecord;
+  if ((Record != NULL) && (Pointer >= Record) && (Pointer < Record + FileRecordSize)) {
+    return FileRecordSize - (Pointer - Record);
+  }
+
+  return 0;
+}
+
 UINT8 *
 LocateAttr (
   IN NTFS_ATTR  *Attr,
@@ -410,15 +436,22 @@ FindAttr (
   FILE_RECORD_HEADER  *FRecord;
   UINT64              BufferSize;
   UINTN               FileRecordSize;
-  UINTN               SectorSize;
 
   ASSERT (Attr != NULL);
 
   BufferSize     = 0;
   FileRecordSize = Attr->BaseMftRecord->File->FileSystem->FileRecordSize;
-  SectorSize     = Attr->BaseMftRecord->File->FileSystem->SectorSize;
 
   if ((Attr->Flags & NTFS_AF_ALST) != 0) {
+    if (Attr->ExtensionMftRecord == NULL) {
+      DEBUG ((DEBUG_INFO, "NTFS: (FindAttr) Attribute iterator is no longer valid.\n"));
+      return NULL;
+    }
+
+    //
+    // Continuing previously started search.
+    //
+    BufferSize = Attr->Next < Attr->Last ? (UINT64)(Attr->Last - Attr->Next) : 0;
 retry:
     while ((Attr->Next + sizeof (*LRecord)) <= Attr->Last) {
       Attr->Current = Attr->Next;
@@ -442,7 +475,7 @@ retry:
         if (Attr->Flags & NTFS_AF_MFT_FILE) {
           Status = DiskRead (
                      Attr->BaseMftRecord->File->FileSystem,
-                     ReadUnaligned32 ((UINT32 *)(Attr->Current + 0x10U)),
+                     (UINT64)ReadUnaligned32 ((UINT32 *)(Attr->Current + 0x10U)) * MFT_POSITION_UNIT,
                      FileRecordSize / 2U,
                      Attr->ExtensionMftRecord
                      );
@@ -454,7 +487,7 @@ retry:
 
           Status = DiskRead (
                      Attr->BaseMftRecord->File->FileSystem,
-                     ReadUnaligned32 ((UINT32 *)(Attr->Current + 0x14U)),
+                     (UINT64)ReadUnaligned32 ((UINT32 *)(Attr->Current + 0x14U)) * MFT_POSITION_UNIT,
                      FileRecordSize / 2U,
                      Attr->ExtensionMftRecord + FileRecordSize / 2U
                      );
@@ -673,11 +706,11 @@ retry:
       if (BufferSize >= 0x18U) {
         WriteUnaligned32 (
           (UINT32 *)(AttrStart + 0x10U),
-          (UINT32)DivU64x64Remainder (Attr->BaseMftRecord->File->FileSystem->FirstMftRecord, SectorSize, NULL)
+          (UINT32)DivU64x32 (Attr->BaseMftRecord->File->FileSystem->FirstMftRecord, MFT_POSITION_UNIT)
           );
         WriteUnaligned32 (
           (UINT32 *)(AttrStart + 0x14U),
-          (UINT32)DivU64x64Remainder (Attr->BaseMftRecord->File->FileSystem->FirstMftRecord, SectorSize, NULL) + 1U
+          (UINT32)DivU64x32 (Attr->BaseMftRecord->File->FileSystem->FirstMftRecord + FileRecordSize / 2U, MFT_POSITION_UNIT)
           );
       } else {
         DEBUG ((DEBUG_INFO, "NTFS: (FindAttr #7) File record is corrupted.\n"));
@@ -775,9 +808,11 @@ InitFile (
     }
 
     if (Attr->NonResFlag == 0) {
-      File->DataAttributeSize = Attr->InfoLength;
+      File->DataAttributeSize   = Attr->InfoLength;
+      File->InitializedDataSize = Attr->InfoLength;
     } else {
-      File->DataAttributeSize = ((ATTR_HEADER_NONRES *)Attr)->RealSize;
+      File->DataAttributeSize   = ((ATTR_HEADER_NONRES *)Attr)->RealSize;
+      File->InitializedDataSize = ((ATTR_HEADER_NONRES *)Attr)->InitializedDataSize;
     }
 
     if ((File->Attr.Flags & NTFS_AF_ALST) == 0) {

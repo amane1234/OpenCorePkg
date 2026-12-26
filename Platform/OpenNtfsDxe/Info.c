@@ -59,7 +59,11 @@ GetLabel (
   }
 
   Res = (ATTR_HEADER_RES *)FindAttr (&BaseMftRecord->Attr, AT_VOLUME_NAME);
-  if ((Res != NULL) && (Res->NonResFlag == 0) && (Res->InfoLength != 0)) {
+  if (  (Res != NULL)
+     && (Res->NonResFlag == 0)
+     && (Res->InfoLength != 0)
+     && ((UINT64)Res->InfoOffset + Res->InfoLength <= Res->Length))
+  {
     //
     // The Volume Name is not terminated with a Unicode NULL.
     // Its name's length is the size of the attribute as stored in the header.
@@ -221,18 +225,26 @@ FileGetInfo (
 
     if (Label == NULL) {
       DEBUG ((DEBUG_INFO, "NTFS: Volume has no label\n"));
-      *Len = 0;
+      Length = sizeof (CHAR16);
     } else {
-      if (*Len < StrSize (Label)) {
-        *Len = StrSize (Label);
-        return EFI_BUFFER_TOO_SMALL;
-      }
-
-      *Len = StrSize (Label);
-      CopyMem (VLInfo->VolumeLabel, Label, *Len);
+      Length = StrSize (Label);
     }
 
-    return EFI_SUCCESS;
+    if (*Len < Length) {
+      Status = EFI_BUFFER_TOO_SMALL;
+    } else if (Label == NULL) {
+      VLInfo->VolumeLabel[0] = L'\0';
+    } else {
+      CopyMem (VLInfo->VolumeLabel, Label, Length);
+    }
+
+    *Len = Length;
+
+    if (Label != NULL) {
+      FreePool (Label);
+    }
+
+    return Status;
   }
 
   return EFI_UNSUPPORTED;

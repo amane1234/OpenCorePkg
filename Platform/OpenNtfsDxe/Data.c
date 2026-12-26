@@ -23,13 +23,11 @@ GetLcn (
 
   ASSERT (Runlist != NULL);
 
-  if (Vcn >= Runlist->NextVcn) {
+  while (Vcn >= Runlist->NextVcn) {
     Status = ReadRunListElement (Runlist);
     if (EFI_ERROR (Status)) {
       return (UINT64)(-1);
     }
-
-    return Runlist->CurrentLcn;
   }
 
   Delta = Vcn - Runlist->CurrentVcn;
@@ -167,7 +165,11 @@ ReadMftRecord (
              );
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_INFO, "NTFS: Could not read MFT Record 0x%Lx\n", RecordNumber));
+    //
+    // The iterator is not usable after a failure, but it is needed to read other files.
+    //
     FreeAttr (&File->MftFile.Attr);
+    LocateAttr (&File->MftFile.Attr, &File->MftFile, AT_DATA);
     return Status;
   }
 
@@ -272,12 +274,12 @@ ReadData (
   RUNLIST             *Runlist;
   ATTR_HEADER_NONRES  *NonRes;
   ATTR_HEADER_RES     *Res;
-  UINT64              Sector0;
-  UINT64              Sector1;
+  UINT64              Position0;
+  UINT64              Position1;
+  UINT64              RunEnd;
   UINT64              OffsetInsideCluster;
   UINT64              BufferSize;
   UINTN               FileRecordSize;
-  UINTN               SectorSize;
   UINTN               ClusterSize;
 
   if (Length == 0) {
@@ -285,9 +287,8 @@ ReadData (
   }
 
   FileRecordSize = Attr->BaseMftRecord->File->FileSystem->FileRecordSize;
-  SectorSize     = Attr->BaseMftRecord->File->FileSystem->SectorSize;
   ClusterSize    = Attr->BaseMftRecord->File->FileSystem->ClusterSize;
-  BufferSize     = FileRecordSize - (Attr->Current - Attr->BaseMftRecord->FileRecord);
+  BufferSize     = GetRemainingRecordSize (Attr, AttrStart);
   //
   // Resident Attribute
   //
@@ -332,9 +333,12 @@ ReadData (
   Runlist->Attr            = Attr;
   Runlist->Unit.FileSystem = Attr->BaseMftRecord->File->FileSystem;
 
-  if (  (NonRes->DataRunsOffset > BufferSize)
-     || (NonRes->DataRunsOffset > NonRes->RealSize)
-     || (NonRes->RealSize > NonRes->AllocatedSize))
+  //
+  // Sizes are only valid for the first part of the attribute.
+  //
+  if (  (NonRes->DataRunsOffset >= BufferSize)
+     || (NonRes->DataRunsOffset >= NonRes->Length)
+     || ((NonRes->StartingVCN == 0) && (NonRes->RealSize > NonRes->AllocatedSize)))
   {
     DEBUG ((DEBUG_INFO, "NTFS: Non-Resident Attribute is corrupted.\n"));
     FreePool (Runlist);
@@ -345,14 +349,17 @@ ReadData (
   Runlist->NextVcn     = NonRes->StartingVCN;
   Runlist->CurrentLcn  = 0;
 
-  Runlist->TargetVcn = NonRes->StartingVCN + DivU64x64Remainder (Offset, ClusterSize, NULL);
+  //
+  // Offset is relative to the start of the attribute, not to its current part.
+  //
+  Runlist->TargetVcn = DivU64x64Remainder (Offset, ClusterSize, NULL);
   if (Runlist->TargetVcn < NonRes->StartingVCN) {
-    DEBUG ((DEBUG_INFO, "NTFS: Overflow: StartingVCN is too large.\n"));
+    DEBUG ((DEBUG_INFO, "NTFS: StartingVCN is too large.\n"));
     FreePool (Runlist);
     return EFI_VOLUME_CORRUPTED;
   }
 
-  if ((Offset + Length) > NonRes->RealSize) {
+  if ((NonRes->StartingVCN == 0) && ((Offset + Length) > NonRes->RealSize)) {
     DEBUG ((DEBUG_INFO, "NTFS: Read out of range\n"));
     FreePool (Runlist);
     return EFI_VOLUME_CORRUPTED;
@@ -362,13 +369,13 @@ ReadData (
      && ((Attr->Flags & NTFS_AF_GPOS) == 0)
      && (NonRes->Type == AT_DATA))
   {
-    if (NonRes->CompressionUnitSize != 4U) {
+    if ((NonRes->StartingVCN == 0) && (NonRes->CompressionUnitSize != 4U)) {
       DEBUG ((DEBUG_INFO, "NTFS: Invalid copmression unit size.\n"));
       FreePool (Runlist);
       return EFI_VOLUME_CORRUPTED;
     }
 
-    mUnitSize = LShiftU64 (1ULL, NonRes->CompressionUnitSize);
+    mUnitSize = LShiftU64 (1ULL, 4U);
 
     Status = Decompress (Runlist, Offset, Length, Dest);
 
@@ -387,34 +394,24 @@ ReadData (
   if (Attr->Flags & NTFS_AF_GPOS) {
     OffsetInsideCluster = Offset & (ClusterSize - 1U);
 
-    Sector0 = DivU64x64Remainder (
-                (Runlist->TargetVcn - Runlist->CurrentVcn + Runlist->CurrentLcn) * ClusterSize + OffsetInsideCluster,
-                SectorSize,
-                NULL
-                );
-
-    Sector1 = Sector0 + 1U;
-    if (Sector1 == DivU64x64Remainder (
-                     (Runlist->NextVcn - Runlist->CurrentVcn + Runlist->CurrentLcn) * ClusterSize,
-                     SectorSize,
-                     NULL
-                     ))
-    {
+    //
+    // File record may be split between two data runs.
+    //
+    Position0 = (Runlist->TargetVcn - Runlist->CurrentVcn + Runlist->CurrentLcn) * ClusterSize + OffsetInsideCluster;
+    Position1 = Position0 + FileRecordSize / 2U;
+    RunEnd    = (Runlist->NextVcn - Runlist->CurrentVcn + Runlist->CurrentLcn) * ClusterSize;
+    if (Position1 >= RunEnd) {
       Status = ReadRunListElement (Runlist);
       if (EFI_ERROR (Status)) {
         FreePool (Runlist);
         return EFI_VOLUME_CORRUPTED;
       }
 
-      Sector1 = DivU64x64Remainder (
-                  Runlist->CurrentLcn * ClusterSize,
-                  SectorSize,
-                  NULL
-                  );
+      Position1 = Runlist->CurrentLcn * ClusterSize + (Position1 - RunEnd);
     }
 
-    WriteUnaligned32 ((UINT32 *)Dest, (UINT32)Sector0);
-    WriteUnaligned32 ((UINT32 *)(Dest + 4U), (UINT32)Sector1);
+    WriteUnaligned32 ((UINT32 *)Dest, (UINT32)DivU64x32 (Position0, MFT_POSITION_UNIT));
+    WriteUnaligned32 ((UINT32 *)(Dest + 4U), (UINT32)DivU64x32 (Position1, MFT_POSITION_UNIT));
 
     FreePool (Runlist);
     return EFI_SUCCESS;
@@ -480,13 +477,11 @@ ReadRunListElement (
   UINT8               *Run;
   ATTR_HEADER_NONRES  *Attr;
   UINT64              BufferSize;
-  UINTN               FileRecordSize;
 
   ASSERT (Runlist != NULL);
 
-  Run            = Runlist->NextDataRun;
-  FileRecordSize = Runlist->Attr->BaseMftRecord->File->FileSystem->FileRecordSize;
-  BufferSize     = FileRecordSize - (Run - Runlist->Attr->BaseMftRecord->FileRecord);
+  Run        = Runlist->NextDataRun;
+  BufferSize = GetRemainingRecordSize (Runlist->Attr, Run);
 
 retry:
   if (BufferSize == 0) {
@@ -517,14 +512,18 @@ retry:
       Attr = (ATTR_HEADER_NONRES *)Runlist->Attr->Current;
       Attr = (ATTR_HEADER_NONRES *)FindAttr (Runlist->Attr, Attr->Type);
       if (Attr != NULL) {
-        if (Attr->NonResFlag == 0) {
-          DEBUG ((DEBUG_INFO, "NTFS: $DATA should be non-resident\n"));
+        BufferSize = GetRemainingRecordSize (Runlist->Attr, (UINT8 *)Attr);
+        if (  (BufferSize < sizeof (ATTR_HEADER_NONRES))
+           || (Attr->NonResFlag == 0)
+           || (Attr->StartingVCN != Runlist->NextVcn))
+        {
+          DEBUG ((DEBUG_INFO, "NTFS: Next part of the attribute is corrupted\n"));
           return EFI_VOLUME_CORRUPTED;
         }
 
         Run                 = (UINT8 *)Attr + Attr->DataRunsOffset;
         Runlist->CurrentLcn = 0;
-        BufferSize          = FileRecordSize - Attr->DataRunsOffset;
+        BufferSize          = Attr->DataRunsOffset < BufferSize ? BufferSize - Attr->DataRunsOffset : 0;
         goto retry;
       }
     }

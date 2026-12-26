@@ -428,6 +428,7 @@ FindFile (
 
     Status = PushNode (Context, FoundNode, FoundType);
     if (EFI_ERROR (Status)) {
+      FreeNode (FoundNode, Context);
       return Status;
     }
 
@@ -463,7 +464,7 @@ FindFile (
     }
   }
 
-  DEBUG ((DEBUG_INFO, "NTFS: File `%s' not found\n", IterCtx.Name));
+  DEBUG ((DEBUG_INFO, "NTFS: File `%s' not found\n", CurrentPath));
   return EFI_NOT_FOUND;
 }
 
@@ -548,13 +549,11 @@ IterateDir (
   UINTN                BitMapLen;
   UINT8                Bit;
   UINTN                Number;
-  UINTN                FileRecordSize;
   UINTN                IndexRecordSize;
 
   ASSERT (Dir != NULL);
   ASSERT (FileOrCtx != NULL);
 
-  FileRecordSize  = Dir->File->FileSystem->FileRecordSize;
   IndexRecordSize = Dir->File->FileSystem->IndexRecordSize;
 
   if (!Dir->InodeRead) {
@@ -583,7 +582,7 @@ IterateDir (
       return EFI_VOLUME_CORRUPTED;
     }
 
-    mBufferSize = FileRecordSize - (Attr.Current - Attr.BaseMftRecord->FileRecord);
+    mBufferSize = GetRemainingRecordSize (&Attr, (UINT8 *)Res);
 
     if (  (mBufferSize < sizeof (*Res))
        || (mBufferSize < (Res->NameOffset + 8U))
@@ -650,7 +649,7 @@ IterateDir (
   }
 
   while ((Non = (ATTR_HEADER_NONRES *)FindAttr (&Attr, AT_BITMAP)) != NULL) {
-    mBufferSize = FileRecordSize - (Attr.Current - Attr.BaseMftRecord->FileRecord);
+    mBufferSize = GetRemainingRecordSize (&Attr, (UINT8 *)Non);
 
     if (  (mBufferSize < sizeof (*Non))
        || (mBufferSize < (Non->NameOffset + 8U)))
@@ -667,8 +666,13 @@ IterateDir (
                   ((ATTR_HEADER_RES *)Non)->InfoLength :
                   (UINTN)Non->AllocatedSize;
 
+      if (BitMapLen == 0) {
+        break;
+      }
+
       if (BitMapLen > MAX_FILE_SIZE) {
         DEBUG ((DEBUG_INFO, "NTFS: (IterateDir) File is too huge.\n"));
+        FreeAttr (&Attr);
         return EFI_OUT_OF_RESOURCES;
       }
 
@@ -692,15 +696,14 @@ IterateDir (
           BitMapLen
           );
       } else {
-        Status = ReadData (&Attr, (UINT8 *)Non, BitMap, 0, BitMapLen);
+        BitMapLen = MIN (BitMapLen, (UINTN)Non->RealSize);
+        Status    = ReadData (&Attr, (UINT8 *)Non, BitMap, 0, BitMapLen);
         if (EFI_ERROR (Status)) {
           DEBUG ((DEBUG_INFO, "NTFS: Failed to read non-resident $BITMAP\n"));
           FreeAttr (&Attr);
           FreePool (BitMap);
           return Status;
         }
-
-        BitMapLen = (UINTN)Non->RealSize;
       }
 
       BitIndex = BitMap;
@@ -712,7 +715,7 @@ IterateDir (
   Non = (ATTR_HEADER_NONRES *)LocateAttr (&Attr, Dir, AT_INDEX_ALLOCATION);
 
   while (Non != NULL) {
-    mBufferSize = FileRecordSize - (Attr.Current - Attr.BaseMftRecord->FileRecord);
+    mBufferSize = GetRemainingRecordSize (&Attr, (UINT8 *)Non);
 
     if (  (mBufferSize < sizeof (*Non))
        || (mBufferSize < (Non->NameOffset + 8U)))
@@ -839,13 +842,17 @@ RelativeToAbsolute (
 
   Skip = 0;
 
-  Buffer   = AllocateZeroPool (StrSize (Source));
+  Buffer = AllocateZeroPool (StrSize (Source));
+  if (Buffer == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
   BPointer = Buffer;
 
   End   = Source + StrLen (Source);
   Start = End;
   while (Start > Source) {
-    while (*Start != L'/') {
+    while ((Start > Source) && (*Start != L'/')) {
       --Start;
     }
 

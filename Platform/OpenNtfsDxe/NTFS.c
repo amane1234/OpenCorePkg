@@ -282,18 +282,26 @@ NTFSStart (
   Status = NtfsMount (Instance);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_INFO, "NTFS: Could not mount file system.\n"));
+    gBS->CloseProtocol (
+           Controller,
+           &gEfiDiskIoProtocolGuid,
+           This->DriverBindingHandle,
+           Controller
+           );
     FreePool (Instance);
     return Status;
   }
 
-  NtfsCfiInit (Instance);
+  Status = NtfsCfiInit (Instance);
+  if (!EFI_ERROR (Status)) {
+    Status = gBS->InstallMultipleProtocolInterfaces (
+                    &Controller,
+                    &gEfiSimpleFileSystemProtocolGuid,
+                    &Instance->FileIoInterface,
+                    NULL
+                    );
+  }
 
-  Status = gBS->InstallMultipleProtocolInterfaces (
-                  &Controller,
-                  &gEfiSimpleFileSystemProtocolGuid,
-                  &Instance->FileIoInterface,
-                  NULL
-                  );
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_INFO, "NTFS: Could not install simple file system protocol - %r\n", Status));
     gBS->CloseProtocol (
@@ -308,6 +316,7 @@ NTFSStart (
     FreePool (Instance->RootIndex->FileRecord);
     FreePool (Instance->MftStart->FileRecord);
     FreePool (Instance->RootIndex->File);
+    NtfsCfiFree (Instance);
 
     FreePool (Instance);
     return EFI_UNSUPPORTED;
@@ -376,6 +385,7 @@ NTFSStop (
   FreePool (Instance->MftStart->FileRecord);
   FreePool (Instance->RootIndex->File);
   NtfsCfiFree (Instance);
+  FreePool (Instance);
 
   return EFI_SUCCESS;
 }
