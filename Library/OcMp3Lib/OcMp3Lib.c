@@ -160,6 +160,13 @@ OcDecodeMp3 (
       continue;
     }
 
+    //
+    // The last frame is truncated, use what we have already decoded if any.
+    //
+    if ((ErrorCode == ERR_MP3_INDATA_UNDERFLOW) && (OutBufferCurr != *OutBuffer)) {
+      break;
+    }
+
     if (ErrorCode < 0) {
       MP3FreeDecoder (Decoder);
       FreePool (*OutBuffer);
@@ -171,6 +178,10 @@ OcDecodeMp3 (
   }
 
   MP3FreeDecoder (Decoder);
+
+  if (*OutBuffer == NULL) {
+    return EFI_UNSUPPORTED;
+  }
 
   switch (FrameInfo.bitsPerSample) {
     case 8:
