@@ -711,6 +711,10 @@ InternalAddBootEntryFromCustomEntry (
   ASSERT (CustomEntry->Flavour != NULL);
   BootEntry->Flavour = AllocateCopyPool (AsciiStrSize (CustomEntry->Flavour), CustomEntry->Flavour);
   if (BootEntry->Flavour == NULL) {
+    if (PathName != NULL) {
+      FreePool (PathName);
+    }
+
     FreeBootEntry (BootEntry);
     return EFI_OUT_OF_RESOURCES;
   }
@@ -1360,8 +1364,9 @@ AddBootEntryFromBootOption (
 
     //
     // Disk with MBR or hybrid MBR was detected.
+    // Custom filesystem is not provided when default entry is already created.
     //
-    if (DevicePath != NULL) {
+    if ((DevicePath != NULL) && (CustomFileSystem != NULL)) {
       TextDevicePath = ConvertDevicePathToText (DevicePath, FALSE, FALSE);
       if (TextDevicePath != NULL) {
         //
@@ -1378,8 +1383,14 @@ AddBootEntryFromBootOption (
                    FALSE
                    );
         if (!EFI_ERROR (Status)) {
+          if (EntryProtocolPartuuid != NULL) {
+            CopyGuid (EntryProtocolPartuuid, &gEfiPartTypeUnusedGuid);
+          }
+
           if (EntryProtocolId != NULL) {
             *EntryProtocolId = TextDevicePath;
+          } else {
+            FreePool (TextDevicePath);
           }
 
           FileSystem           = CustomFileSystem;
@@ -2097,6 +2108,15 @@ OcSetDefaultBootRecovery (
     }
   }
 
+  //
+  // Recovery initiator was not found on any filesystem.
+  //
+  if (FirstRecovery != NULL) {
+    DEBUG ((DEBUG_INFO, "OCB: Using first recovery path for missing initiator\n"));
+    BootContext->DefaultEntry = FirstRecovery;
+    return EFI_SUCCESS;
+  }
+
   return EFI_NOT_FOUND;
 }
 
@@ -2476,7 +2496,7 @@ OcScanForDefaultBootEntry (
     }
 
     OcFreeBootEntryProtocolHandles (&EntryProtocolHandles);
-  } else {
+  } else if (CustomFileSystem != NULL) {
     //
     // Filter boot entry protocol entries from selected protocol instance only for hotkey entry.
     //

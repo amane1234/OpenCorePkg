@@ -356,6 +356,7 @@ OcShowSimpleBootMenu (
   UINTN                              Rows;
   UINTN                              SafeEntryLength;
   UINTN                              SuffixLength;
+  CHAR16                             ClippedChar;
 
  #if defined (BUILTIN_DEMONSTRATE_TYPING)
   INT32  TypingRow;
@@ -424,31 +425,7 @@ OcShowSimpleBootMenu (
     DEBUG ((DEBUG_WARN, "OCB: Cannot display all entries in the menu!\n"));
   }
 
-  //
-  // Fix overlong menu entries. For very small screens, below a minimum width we
-  // overflow anyway, but other parts of menu will also have overflowed before this.
-  //
   gST->ConOut->QueryMode (gST->ConOut, gST->ConOut->Mode->Mode, &Columns, &Rows);
-  for (Index = 0; Index < Count; Index++) {
-    SuffixLength = 0;
-    if (BootEntries[Index]->IsExternal) {
-      SuffixLength += L_STR_LEN (OC_MENU_EXTERNAL);
-    }
-
-    if (BootEntries[Index]->IsFolder) {
-      SuffixLength += L_STR_LEN (OC_MENU_DISK_IMAGE);
-    }
-
-    if (Columns > MENU_PREFIX_LENGTH + SuffixLength + L_STR_LEN (L"...") + 1) {
-      SafeEntryLength = Columns - MENU_PREFIX_LENGTH - SuffixLength;
-    } else {
-      SafeEntryLength = L_STR_LEN (L"...") + 1;
-    }
-
-    if (StrLen (BootEntries[Index]->Name) > SafeEntryLength) {
-      StrCpyS (&BootEntries[Index]->Name[SafeEntryLength - L_STR_LEN (L"...")], L_STR_SIZE (L"..."), L"...");
-    }
-  }
 
   OcConsoleControlSetMode (EfiConsoleControlScreenText);
   gST->ConOut->EnableCursor (gST->ConOut, FALSE);
@@ -547,7 +524,38 @@ OcShowSimpleBootMenu (
         Code[0] = OC_INPUT_STR[Index];
         gST->ConOut->OutputString (gST->ConOut, Code);
         gST->ConOut->OutputString (gST->ConOut, L". ");
-        gST->ConOut->OutputString (gST->ConOut, BootEntries[Index]->Name);
+
+        //
+        // Clip overlong menu entries. For very small screens, below a minimum width we
+        // overflow anyway, but other parts of menu will also have overflowed before this.
+        // Entry name must be preserved, as it is used to identify default custom entry.
+        //
+        SuffixLength = 0;
+        if (BootEntries[Index]->IsExternal) {
+          SuffixLength += L_STR_LEN (OC_MENU_EXTERNAL);
+        }
+
+        if (BootEntries[Index]->IsFolder) {
+          SuffixLength += L_STR_LEN (OC_MENU_DISK_IMAGE);
+        }
+
+        if (Columns > MENU_PREFIX_LENGTH + SuffixLength + L_STR_LEN (L"...") + 1) {
+          SafeEntryLength = Columns - MENU_PREFIX_LENGTH - SuffixLength;
+        } else {
+          SafeEntryLength = L_STR_LEN (L"...") + 1;
+        }
+
+        if (StrLen (BootEntries[Index]->Name) > SafeEntryLength) {
+          SafeEntryLength                          -= L_STR_LEN (L"...");
+          ClippedChar                               = BootEntries[Index]->Name[SafeEntryLength];
+          BootEntries[Index]->Name[SafeEntryLength] = L'\0';
+          gST->ConOut->OutputString (gST->ConOut, BootEntries[Index]->Name);
+          gST->ConOut->OutputString (gST->ConOut, L"...");
+          BootEntries[Index]->Name[SafeEntryLength] = ClippedChar;
+        } else {
+          gST->ConOut->OutputString (gST->ConOut, BootEntries[Index]->Name);
+        }
+
         if (BootEntries[Index]->IsExternal) {
           gST->ConOut->OutputString (gST->ConOut, OC_MENU_EXTERNAL);
         }
@@ -902,6 +910,11 @@ OcShowSimplePasswordRequest (
   gST->ConOut->EnableCursor (gST->ConOut, FALSE);
   gST->ConOut->ClearScreen (gST->ConOut);
 
+  //
+  //  Used to detect changes.
+  //
+  PickerKeyInfo.OcModifiers = OC_MODIFIERS_NONE;
+
   for (Index = 0; Index < OC_PASSWORD_MAX_RETRIES; ++Index) {
     PwIndex = 0;
 
@@ -920,6 +933,13 @@ OcShowSimplePasswordRequest (
 
       if (PickerKeyInfo.OcKeyCode == OC_INPUT_VOICE_OVER) {
         OcToggleVoiceOver (Context, OC_VOICE_OVER_AUDIO_FILE_ENTER_PASSWORD, OC_VOICE_OVER_AUDIO_BASE_TYPE_OPEN_CORE);
+        continue;
+      }
+
+      //
+      // Do not treat modifier changes as invalid characters.
+      //
+      if ((PickerKeyInfo.OcKeyCode == OC_INPUT_NO_ACTION) && (PickerKeyInfo.UnicodeChar == CHAR_NULL)) {
         continue;
       }
 

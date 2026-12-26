@@ -193,6 +193,8 @@ InternalEfiLoadImageFile (
     return EFI_DEVICE_ERROR;
   }
 
+  File->Close (File);
+
   *FileBuffer = Buffer;
   *FileSize   = Size;
   return EFI_SUCCESS;
@@ -677,6 +679,12 @@ InternalDirectStartImage (
   if (  EFI_ERROR (OcLoadedImage->Status)
      || (OcLoadedImage->Subsystem == EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION))
   {
+    //
+    // The image has already exited, thus it is no longer running and its
+    // unload handler must not be called.
+    //
+    OcLoadedImage->Started            = FALSE;
+    OcLoadedImage->LoadedImage.Unload = NULL;
     InternalDirectUnloadImage (OcLoadedImage, ImageHandle);
   }
 
@@ -824,6 +832,10 @@ InternalEfiLoadImage (
       DEBUG_WARN,
       "OCB: Apple Secure Boot prohibits this boot entry, enforcing!\n"
       ));
+    if (AllocatedBuffer != NULL) {
+      FreePool (AllocatedBuffer);
+    }
+
     return EFI_SECURITY_VIOLATION;
   }
 
@@ -991,7 +1003,7 @@ InternalEfiLoadImage (
         OcImageLoaderCaps = NULL;
       } else {
         DEBUG ((DEBUG_INFO, "OCB: LoaderCaps proto install error - %r\n", Status));
-        mOriginalEfiUnloadImage (ImageHandle);
+        mOriginalEfiUnloadImage (*ImageHandle);
       }
     }
   }

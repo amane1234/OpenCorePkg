@@ -216,16 +216,21 @@ InternalDebugBootEnvironment (
                (VOID **)&UefiDevicePath,
                &UefiDevicePathSize
                );
-    if (!EFI_ERROR (Status) && IsDevicePathValid (UefiDevicePath, UefiDevicePathSize)) {
-      DevicePathText = ConvertDevicePathToText (UefiDevicePath, FALSE, FALSE);
-      if (DevicePathText != NULL) {
-        DEBUG ((DEBUG_INFO, "OCB: %s = %s\n", AppleDebugVariables[Index], DevicePathText));
-        FreePool (DevicePathText);
-        FreePool (UefiDevicePath);
-        continue;
+    if (!EFI_ERROR (Status)) {
+      DevicePathText = NULL;
+      if (IsDevicePathValid (UefiDevicePath, UefiDevicePathSize)) {
+        DevicePathText = ConvertDevicePathToText (UefiDevicePath, FALSE, FALSE);
       }
 
       FreePool (UefiDevicePath);
+
+      if (DevicePathText != NULL) {
+        DEBUG ((DEBUG_INFO, "OCB: %s = %s\n", AppleDebugVariables[Index], DevicePathText));
+        FreePool (DevicePathText);
+        continue;
+      }
+
+      Status = EFI_VOLUME_CORRUPTED;
     }
 
     DEBUG ((DEBUG_INFO, "OCB: %s - %r\n", AppleDebugVariables[Index], Status));
@@ -346,11 +351,14 @@ InternalMatchBootEntryByDevicePath (
       // TODO: Investigate whether macOS adds BootNext entries that are not
       //       possibly located by bless.
       //
-      FreePool (BootEntry->DevicePath);
-      BootEntry->DevicePath = AllocateCopyPool (
+      OcRemainingDevicePath = AllocateCopyPool (
                                 UefiDevicePathSize,
                                 UefiDevicePath
                                 );
+      if (OcRemainingDevicePath != NULL) {
+        FreePool (BootEntry->DevicePath);
+        BootEntry->DevicePath = OcRemainingDevicePath;
+      }
     }
   }
 

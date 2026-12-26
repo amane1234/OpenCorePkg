@@ -330,7 +330,11 @@ OcRunBootPicker (
     // Never show Apple Picker twice, re-scan for entries if we previously successfully showed it.
     //
     if (IsApplePickerSelection && (Context->PickerMode != OcPickerModeApple)) {
-      IsApplePickerSelection  = FALSE;
+      IsApplePickerSelection = FALSE;
+      if (Context->BootOrder != NULL) {
+        FreePool (Context->BootOrder);
+      }
+
       Context->BootOrder      = NULL;
       Context->BootOrderCount = 0;
     }

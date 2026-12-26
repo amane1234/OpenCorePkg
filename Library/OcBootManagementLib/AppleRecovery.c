@@ -112,12 +112,6 @@ OcHandleRecoveryRequest (
   DEBUG_CODE_BEGIN ();
   RecoveryBootMode = AllocatePool (RecoveryBootModeSize + 1);
   if (RecoveryBootMode != NULL) {
-    DEBUG ((
-      DEBUG_INFO,
-      "OCB: Failed to allocate recovery-boot-mode %u\n",
-      (UINT32)(RecoveryBootModeSize + 1)
-      ));
-
     Status = gRT->GetVariable (
                     APPLE_RECOVERY_BOOT_MODE_VARIABLE_NAME,
                     &gAppleBootVariableGuid,

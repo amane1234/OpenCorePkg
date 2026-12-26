@@ -368,7 +368,7 @@ OcGetBootDevicePathType (
   //
   // Use the trailing character to determine folder.
   //
-  if ((IsFolder != NULL) && (Path[PathLen - 1] == L'\\')) {
+  if ((IsFolder != NULL) && (PathLen > 0) && (Path[PathLen - 1] == L'\\')) {
     *IsFolder = TRUE;
   }
 

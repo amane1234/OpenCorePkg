@@ -1422,7 +1422,7 @@ OcLoadPickerHotKeys (
   Key index mappings.
   Non-negative values may also be returned to request a specific zero-indexed boot entry.
 **/
-#define OC_INPUT_STR               "123456789ABCDEFGHIJKLMNOPQRSTUVXWZ"
+#define OC_INPUT_STR               "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 #define OC_INPUT_MAX               L_STR_LEN (OC_INPUT_STR)
 #define OC_INPUT_ABORTED           -1           ///< Esc or 0
 #define OC_INPUT_NO_ACTION         -2           ///< Some other key
