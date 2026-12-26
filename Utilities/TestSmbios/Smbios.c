@@ -150,6 +150,12 @@ LLVMFuzzerTestOneInput (
       gSmbios3.TableAddress     = (uintptr_t)NewData;
       gSmbios3.EntryPointLength = sizeof (SMBIOS_TABLE_3_0_ENTRY_POINT);
 
+      //
+      // Always parse fuzzed table instead of the one installed by the previous run.
+      //
+      gBS->InstallConfigurationTable (&gEfiSmbiosTableGuid, NULL);
+      gBS->InstallConfigurationTable (&gEfiSmbios3TableGuid, &gSmbios3);
+
       OC_CPU_INFO  CpuInfo;
       OcCpuScanProcessor (&CpuInfo);
 
@@ -159,6 +165,22 @@ LLVMFuzzerTestOneInput (
       if (!EFI_ERROR (Status)) {
         OcSmbiosCreate (&SmbiosTable, &SmbiosData, OcSmbiosUpdateCreate, &CpuInfo);
         OcSmbiosTableFree (&SmbiosTable);
+      }
+
+      //
+      // Installed tables are never freed by the library.
+      //
+      SMBIOS_TABLE_3_0_ENTRY_POINT  *NewSmbios3 = NULL;
+      Status = EfiGetSystemConfigurationTable (&gEfiSmbios3TableGuid, (VOID **)&NewSmbios3);
+      if (!EFI_ERROR (Status) && (NewSmbios3 != &gSmbios3)) {
+        FreePages ((VOID *)(UINTN)NewSmbios3->TableAddress, EFI_SIZE_TO_PAGES (NewSmbios3->TableMaximumSize));
+        FreePages (NewSmbios3, 1);
+      }
+
+      SMBIOS_TABLE_ENTRY_POINT  *NewSmbios = NULL;
+      Status = EfiGetSystemConfigurationTable (&gEfiSmbiosTableGuid, (VOID **)&NewSmbios);
+      if (!EFI_ERROR (Status)) {
+        FreePages (NewSmbios, 1);
       }
 
       FreePool (NewData);

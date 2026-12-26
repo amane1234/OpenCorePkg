@@ -1786,12 +1786,18 @@ SmbiosTableApply (
     TableEntryPoint  = mOriginalSmbios;
     TableEntryPoint3 = mOriginalSmbios3;
     TableAddress     = (VOID *)(UINTN)TableEntryPoint->TableAddress;
-    ZeroMem (TableEntryPoint, sizeof (SMBIOS_TABLE_ENTRY_POINT));
+    //
+    // Erase the table prior to erasing the entry point holding its length.
+    //
     ZeroMem (TableAddress, TableEntryPoint->TableLength);
+    ZeroMem (TableEntryPoint, sizeof (SMBIOS_TABLE_ENTRY_POINT));
     if (TableEntryPoint3 != NULL) {
+      //
+      // Unlike with SMBIOSv1, only maximum table size is known here, and it may not be precise,
+      // thus do not erase anything besides the space needed for the new table.
+      //
       TableAddress3 = (VOID *)(UINTN)TableEntryPoint3->TableAddress;
       ZeroMem (TableEntryPoint3, sizeof (SMBIOS_TABLE_3_0_ENTRY_POINT));
-      ZeroMem (TableAddress3, TableEntryPoint3->TableMaximumSize);
     } else {
       TableAddress3 = NULL;
     }
@@ -1916,7 +1922,7 @@ OcSmbiosGetSmcVersion (
     SmcVersion[Index] = ((Temp >> 4) | 0x30);
     ++Index;
 
-    SmcVersion[Index + 1] = ((Temp & 0x0F) | 0x30);
+    SmcVersion[Index] = ((Temp & 0x0F) | 0x30);
     ++Index;
   }
 
