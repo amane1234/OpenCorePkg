@@ -2567,6 +2567,50 @@ OcEnumerateEntries (
   return Entries;
 }
 
+/**
+  Make entry started from boot menu the default one when requested.
+
+  @param[in]  Context      Picker context.
+  @param[in]  BootEntry    Entry about to be started.
+**/
+STATIC
+VOID
+RememberLastEntry (
+  IN  OC_PICKER_CONTEXT  *Context,
+  IN  OC_BOOT_ENTRY      *BootEntry
+  )
+{
+  EFI_STATUS  Status;
+
+  //
+  // Entries started without boot menu are default already or come from hotkeys,
+  // while explicitly chosen default entries have been handled in the menu.
+  //
+  if (  !Context->RememberLastEntry
+     || (Context->PickerCommand != OcPickerShowPicker)
+     || BootEntry->SetDefault)
+  {
+    return;
+  }
+
+  //
+  // Only operating systems are to be remembered. In particular, skip tools, actions,
+  // recoveries, and firmware updates. Installers are transient as well.
+  //
+  if (  (  (BootEntry->Type != OC_BOOT_UNKNOWN)
+        && (BootEntry->Type != OC_BOOT_APPLE_OS)
+        && (BootEntry->Type != OC_BOOT_WINDOWS)
+        && (BootEntry->Type != OC_BOOT_EXTERNAL_OS)
+        && (BootEntry->Type != OC_BOOT_UNMANAGED))
+     || BootEntry->IsAppleInstaller)
+  {
+    return;
+  }
+
+  Status = OcSetDefaultBootEntry (Context, BootEntry);
+  DEBUG ((DEBUG_INFO, "OCB: Remembering last entry - %r\n", Status));
+}
+
 EFI_STATUS
 OcLoadBootEntry (
   IN  OC_PICKER_CONTEXT  *Context,
@@ -2581,6 +2625,7 @@ OcLoadBootEntry (
 
   if ((BootEntry->Type & OC_BOOT_UNMANAGED) != 0) {
     ASSERT (BootEntry->UnmanagedBootAction != NULL);
+    RememberLastEntry (Context, BootEntry);
     return BootEntry->UnmanagedBootAction (Context, BootEntry->DevicePath);
   }
 
@@ -2609,6 +2654,11 @@ OcLoadBootEntry (
     if (BootEntry->IsAppleInstaller) {
       OcSwitchToFallbackLegacyNvram ();
     }
+
+    //
+    // Performed only after successful loading to avoid defaulting to missing entries.
+    //
+    RememberLastEntry (Context, BootEntry);
 
     Status = Context->StartImage (BootEntry, EntryHandle, NULL, NULL, BootEntry->LaunchInText);
     if (EFI_ERROR (Status)) {

@@ -1024,6 +1024,7 @@ OcMiscBoot (
 
   Context->AllCustomEntryCount = EntryIndex;
   Context->PollAppleHotKeys    = Config->Misc.Boot.PollAppleHotKeys;
+  Context->RememberLastEntry   = Config->Misc.Boot.RememberLastEntry;
   Context->HideAuxiliary       = Config->Misc.Boot.HideAuxiliary;
   Context->PickerAudioAssist   = Config->Misc.Boot.PickerAudioAssist;
 

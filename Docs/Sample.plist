@@ -1298,6 +1298,8 @@
 			<string>Auto</string>
 			<key>PollAppleHotKeys</key>
 			<false/>
+			<key>RememberLastEntry</key>
+			<false/>
 			<key>ShowPicker</key>
 			<true/>
 			<key>TakeoffDelay</key>

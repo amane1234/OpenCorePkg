@@ -821,7 +821,7 @@ OcSetDefaultBootEntry (
   //
   // Do not allow when prohibited.
   //
-  if (!Context->AllowSetDefault) {
+  if (!Context->AllowSetDefault && !Context->RememberLastEntry) {
     return EFI_SECURITY_VIOLATION;
   }
 
@@ -908,13 +908,19 @@ OcSetDefaultBootEntry (
                                              );
 
       if (!EFI_ERROR (Status)) {
-        MatchedEntry = InternalMatchBootEntryByDevicePath (
-                         Entry,
-                         BootOptionDevicePath,
-                         BootOptionRemainingDevicePath,
-                         LoadOption->FilePathListLength,
-                         FALSE
-                         );
+        //
+        // Options without file path refer to any entry on the drive when remembering
+        // last entry, so they are not enough to tell which one was started.
+        //
+        if (Entry->SetDefault || !IsDevicePathEnd (BootOptionRemainingDevicePath)) {
+          MatchedEntry = InternalMatchBootEntryByDevicePath (
+                           Entry,
+                           BootOptionDevicePath,
+                           BootOptionRemainingDevicePath,
+                           LoadOption->FilePathListLength,
+                           FALSE
+                           );
+        }
       } else {
         CustomDevPath = InternalGetOcCustomDevPath (BootOptionDevicePath);
         if (CustomDevPath != NULL) {
@@ -1119,6 +1125,14 @@ OcSetDefaultBootEntry (
 
     if (UnmanagedBootDevPath != NULL) {
       FreePool (UnmanagedBootDevPath);
+    }
+
+    //
+    // Avoid needless NVRAM writes on every boot when remembering last entry.
+    //
+    if (!Entry->SetDefault && (BootChosenIndex == 0)) {
+      FreePool (BootOrder);
+      return EFI_SUCCESS;
     }
   }
 

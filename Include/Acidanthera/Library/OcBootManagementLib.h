@@ -1064,6 +1064,10 @@ struct OC_PICKER_CONTEXT_ {
   //
   BOOLEAN                     BlacklistAppleUpdate;
   //
+  // Make last operating system started from boot menu the default boot option.
+  //
+  BOOLEAN                     RememberLastEntry;
+  //
   // Recommended audio protocol, optional.
   //
   OC_AUDIO_PROTOCOL           *OcAudio;
@@ -1277,7 +1281,9 @@ OcGetDefaultBootEntry (
   @param[in]      Context          Picker context.
   @param[in,out]  Entry            Entry to make default.
 
-  @retval EFI_SUCCESS on success.
+  @retval EFI_SUCCESS             on success.
+  @retval EFI_SECURITY_VIOLATION  when neither AllowSetDefault nor RememberLastEntry
+                                  is enabled in the context.
 **/
 EFI_STATUS
 OcSetDefaultBootEntry (

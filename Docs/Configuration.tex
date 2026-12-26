@@ -3944,6 +3944,29 @@ the default boot entry choice will remain changed until the next manual reconfig
   \end{itemize}
 
 \item
+  \texttt{RememberLastEntry}\\
+  \textbf{Type}: \texttt{plist\ boolean}\\
+  \textbf{Failsafe}: \texttt{false}\\
+  \textbf{Description}: Make the last operating system started from the picker the default
+  boot option.
+
+  This option has the same effect as choosing the entry with \texttt{CTRL+Enter} every time.
+  NVRAM is only updated when another operating system is started. The entry is remembered after
+  its bootloader has been loaded, therefore entries which are missing or cannot be loaded do not
+  become the default. The following entries are never remembered:
+
+  \begin{itemize}
+  \tightlist
+    \item Tools and system entries (e.g. \texttt{Reset NVRAM}).
+    \item macOS recovery, installer, Time Machine, and firmware update entries.
+    \item Entries started without showing the picker.
+  \end{itemize}
+
+  \emph{Note}: This option requires \texttt{ShowPicker}, and works regardless of the
+  \texttt{AllowSetDefault} value. Do not enable it when the default boot option
+  must not be changed by anyone with access to the picker.
+
+\item
   \texttt{ShowPicker}\\
   \textbf{Type}: \texttt{plist\ boolean}\\
   \textbf{Failsafe}: \texttt{false}\\

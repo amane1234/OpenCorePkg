@@ -1,7 +1,7 @@
 \documentclass[]{article}
 %DIF LATEXDIFF DIFFERENCE FILE
-%DIF DEL PreviousConfiguration.tex   Sat Dec 26 10:21:13 2026
-%DIF ADD ../Configuration.tex        Sat Dec 26 10:21:13 2026
+%DIF DEL PreviousConfiguration.tex   Sat Dec 26 10:12:18 2026
+%DIF ADD ../Configuration.tex        Sat Dec 26 11:31:08 2026
 
 \usepackage{lmodern}
 \usepackage{amssymb,amsmath}
@@ -4021,7 +4021,33 @@ the default boot entry choice will remain changed until the next manual reconfig
   \end{itemize}
 
 \item
-  \texttt{ShowPicker}\\
+  \DIFaddbegin \texttt{\DIFadd{RememberLastEntry}}\\
+  \textbf{\DIFadd{Type}}\DIFadd{: }\texttt{\DIFadd{plist\ boolean}}\\
+  \textbf{\DIFadd{Failsafe}}\DIFadd{: }\texttt{\DIFadd{false}}\\
+  \textbf{\DIFadd{Description}}\DIFadd{: Make the last operating system started from the picker the default
+  boot option.
+}
+
+  \DIFadd{This option has the same effect as choosing the entry with }\texttt{\DIFadd{CTRL+Enter}} \DIFadd{every time.
+  NVRAM is only updated when another operating system is started. The entry is remembered after
+  its bootloader has been loaded, therefore entries which are missing or cannot be loaded do not
+  become the default. The following entries are never remembered:
+}
+
+  \begin{itemize}
+  \tightlist
+    \item \DIFadd{Tools and system entries (e.g. }\texttt{\DIFadd{Reset NVRAM}}\DIFadd{).
+    }\item \DIFadd{macOS recovery, installer, Time Machine, and firmware update entries.
+    }\item \DIFadd{Entries started without showing the picker.
+  }\end{itemize}
+
+  \emph{\DIFadd{Note}}\DIFadd{: This option requires }\texttt{\DIFadd{ShowPicker}}\DIFadd{, and works regardless of the
+  }\texttt{\DIFadd{AllowSetDefault}} \DIFadd{value. Do not enable it when the default boot option
+  must not be changed by anyone with access to the picker.
+}
+
+\item
+  \DIFaddend \texttt{ShowPicker}\\
   \textbf{Type}: \texttt{plist\ boolean}\\
   \textbf{Failsafe}: \texttt{false}\\
   \textbf{Description}: Show a simple picker to allow boot entry selection.
