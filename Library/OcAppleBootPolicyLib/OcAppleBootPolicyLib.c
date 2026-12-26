@@ -353,11 +353,13 @@ InternalGetBooterFromBlessedSystemFolderPath (
   Status = InternalFileExists (Root, BooterPath);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_BULK_INFO, "OCBP: Blessed folder %s is missing - %r\n", BooterPath, Status));
+    FreePool (BooterPath);
     return EFI_NOT_FOUND;
   }
 
   *FilePath = FileDevicePath (Device, BooterPath);
-  return EFI_SUCCESS;
+  FreePool (BooterPath);
+  return *FilePath != NULL ? EFI_SUCCESS : EFI_OUT_OF_RESOURCES;
 }
 
 EFI_STATUS
@@ -418,8 +420,7 @@ OcGetBooterFromPredefinedPathList (
         }
       }
 
-      ASSERT (DevicePath == NULL || *DevicePath != NULL);
-      return EFI_SUCCESS;
+      return (DevicePath == NULL || *DevicePath != NULL) ? EFI_SUCCESS : EFI_OUT_OF_RESOURCES;
     } else {
       DEBUG ((
         DEBUG_BULK_INFO,
@@ -729,6 +730,8 @@ InternalGetBooterFromApfsPredefinedPathList (
         if (TempDevPath != NULL) {
           FreePool (TempDevPath);
         }
+
+        FreePool (VolumeDevPath);
       }
     }
   }
@@ -1116,8 +1119,8 @@ OcBootPolicyDevicePathToDirPath (
                   );
 
   if (EFI_ERROR (Status)) {
-    FreePool (BootPathName);
-    BootPathName = NULL;
+    FreePool (*BootPathName);
+    *BootPathName = NULL;
   }
 
   return Status;
@@ -1486,7 +1489,9 @@ OcBootPolicyGetAllApfsRecoveryFilePath (
   UINTN                            Index2;
   UINTN                            Index3;
   APFS_VOLUME_ROOT                 **ApfsVolumes;
+  UINTN                            NumberOfRoots;
   BOOLEAN                          GuidPresent;
+  BOOLEAN                          RootUsed;
   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *FileSystem;
   EFI_FILE_PROTOCOL                *Root;
   EFI_FILE_PROTOCOL                *NewHandle;
@@ -1599,8 +1604,7 @@ OcBootPolicyGetAllApfsRecoveryFilePath (
     return Status;
   }
 
-  *Volumes         = ApfsVolumes;
-  *NumberOfEntries = 0;
+  NumberOfRoots = 0;
 
   for (Index = 0; Index < NumberOfContainers; ++Index) {
     for (Index2 = 0; Index2 < NumberOfVolumeInfos; ++Index2) {
@@ -1627,8 +1631,13 @@ OcBootPolicyGetAllApfsRecoveryFilePath (
       //
       // Locate recovery for every volume present.
       //
+      RootUsed = FALSE;
       for (Index3 = 0; Index3 < NumberOfVolumeInfos; ++Index3) {
-        if (  ((VolumeInfo[Index2].VolumeRole &
+        if (NumberOfRoots == NumberOfVolumeInfos) {
+          break;
+        }
+
+        if (  ((VolumeInfo[Index3].VolumeRole &
                 (APPLE_APFS_VOLUME_ROLE_RECOVERY|APPLE_APFS_VOLUME_ROLE_PREBOOT)) != 0)
            || !CompareGuid (&ContainerGuids[Index], &VolumeInfo[Index3].ContainerGuid))
         {
@@ -1665,19 +1674,31 @@ OcBootPolicyGetAllApfsRecoveryFilePath (
 
         if (FileInfo != NULL) {
           if ((FileInfo->Attribute & EFI_FILE_DIRECTORY) != 0) {
-            ApfsRoot                = ApfsVolumes[*NumberOfEntries];
-            ApfsRoot->Handle        = VolumeInfo[Index2].Handle;
-            ApfsRoot->VolumeDirName = AllocateCopyPool (
-                                        StrSize (VolumePathName),
-                                        VolumePathName
-                                        );
-            ApfsRoot->Root = Root;
+            ApfsRoot = AllocateZeroPool (sizeof (*ApfsRoot));
+            if (ApfsRoot != NULL) {
+              ApfsRoot->Handle        = VolumeInfo[Index2].Handle;
+              ApfsRoot->VolumeDirName = AllocateCopyPool (
+                                          StrSize (VolumePathName),
+                                          VolumePathName
+                                          );
+              ApfsRoot->Root = Root;
 
-            ++(*NumberOfEntries);
+              if (ApfsRoot->VolumeDirName != NULL) {
+                ApfsVolumes[NumberOfRoots] = ApfsRoot;
+                ++NumberOfRoots;
+                RootUsed = TRUE;
+              } else {
+                FreePool (ApfsRoot);
+              }
+            }
           }
 
           FreePool (FileInfo);
         }
+      }
+
+      if (!RootUsed) {
+        Root->Close (Root);
       }
     }
   }
@@ -1686,11 +1707,15 @@ OcBootPolicyGetAllApfsRecoveryFilePath (
   FreePool (ContainerGuids);
   FreePool (HandleBuffer);
 
-  if (!EFI_ERROR (Status) && (*NumberOfEntries == 0)) {
-    Status = EFI_NOT_FOUND;
+  if (NumberOfRoots == 0) {
+    FreePool (ApfsVolumes);
+    return EFI_NOT_FOUND;
   }
 
-  return Status;
+  *Volumes         = ApfsVolumes;
+  *NumberOfEntries = NumberOfRoots;
+
+  return EFI_SUCCESS;
 }
 
 EFI_STATUS
