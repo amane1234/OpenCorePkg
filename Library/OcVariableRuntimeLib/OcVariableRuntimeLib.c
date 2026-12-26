@@ -112,6 +112,8 @@ LocateNvramDir (
              EFI_FILE_DIRECTORY
              );
 
+  Root->Close (Root);
+
   return Status;
 }
 
@@ -495,8 +497,13 @@ SaveNvram (
     }
   }
 
-  FreePool (Context.DataBuffer);
-  FreePool (Context.Base64Buffer);
+  if (Context.DataBuffer != NULL) {
+    FreePool (Context.DataBuffer);
+  }
+
+  if (Context.Base64Buffer != NULL) {
+    FreePool (Context.Base64Buffer);
+  }
 
   if (!EFI_ERROR (Status)) {
     Status = OcAsciiStringBufferSPrint (
@@ -521,11 +528,14 @@ SaveNvram (
     return Status;
   }
 
-  DeleteFile (NvramDir, OPEN_CORE_NVRAM_FILENAME);
   STATIC_ASSERT (NVRAM_PLIST_MAX_SIZE <= MAX_UINT32, "NVRAM_PLIST_MAX_SIZE must be less than or equal to UINT32_MAX");
   if (Context.StringBuffer->StringLength > NVRAM_PLIST_MAX_SIZE) {
+    //
+    // Preserve the previous file, as this one cannot be read back.
+    //
     Status = EFI_OUT_OF_RESOURCES;
   } else {
+    DeleteFile (NvramDir, OPEN_CORE_NVRAM_FILENAME);
     Status = OcSetFileData (
                NvramDir,
                OPEN_CORE_NVRAM_FILENAME,
