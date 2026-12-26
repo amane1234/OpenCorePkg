@@ -254,10 +254,10 @@ OcKernelLoadAndReserveKext (
   }
 
   //
-  // Free existing data if present, but only for forced kexts.
-  // Injected kexts will never change.
+  // Free existing data if present. This function is called for every kernel cache
+  // attempt, and forced kexts may also change between the attempts.
   //
-  if (IsForced && (Kext->PlistData != NULL)) {
+  if (Kext->PlistData != NULL) {
     FreePool (Kext->PlistData);
     Kext->PlistDataSize = 0;
     Kext->PlistData     = NULL;
@@ -814,7 +814,7 @@ OcKernelProcessMkext (
 
   OcKernelApplyPatches (Config, mOcCpuInfo, DarwinVersion, Is32Bit, CacheTypeMkext, &Context, NULL, 0);
 
-  MkextInjectPatchComplete (&Context);
+  Status = MkextInjectPatchComplete (&Context);
 
   *MkextSize = Context.MkextSize;
 
@@ -1082,6 +1082,7 @@ OcKernelFuzzyMatch (
     FreePool (FileNameCacheNew);
   }
 
+  FileDirectory->Close (FileDirectory);
   FreePool (FileNameDir);
 
   return Status;
@@ -1390,6 +1391,8 @@ OcKernelFileOpen (
                &ReservedFullSize
                );
     if (Result) {
+      (*NewHandle)->Close (*NewHandle);
+      *NewHandle = NULL;
       return EFI_UNSUPPORTED;
     }
 
@@ -1511,6 +1514,7 @@ OcKernelFileOpen (
     }
 
     if (!EFI_ERROR (Status) && (VirtualFileHandle != NULL)) {
+      (*NewHandle)->Close (*NewHandle);
       *NewHandle = VirtualFileHandle;
       return EFI_SUCCESS;
     }
