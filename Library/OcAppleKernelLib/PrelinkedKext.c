@@ -929,10 +929,12 @@ InternalCachedPrelinkedKernel (
               ));
             if (Prelinked->PrelinkedStateKernel != NULL) {
               FreePool (Prelinked->PrelinkedStateKernel);
+              Prelinked->PrelinkedStateKernel = NULL;
             }
 
             if (Prelinked->PrelinkedStateKexts != NULL) {
               FreePool (Prelinked->PrelinkedStateKexts);
+              Prelinked->PrelinkedStateKexts = NULL;
             }
 
             Prelinked->PrelinkedStateSectionKernel = NULL;

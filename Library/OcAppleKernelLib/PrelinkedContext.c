@@ -228,6 +228,8 @@ PrelinkedContextInit (
   ASSERT (PrelinkedAllocSize >= PrelinkedSize);
 
   ZeroMem (Context, sizeof (*Context));
+  InitializeListHead (&Context->PrelinkedKexts);
+  InitializeListHead (&Context->InjectedKexts);
 
   Context->Prelinked          = Prelinked;
   Context->PrelinkedSize      = MACHO_ALIGN (PrelinkedSize);
@@ -266,10 +268,9 @@ PrelinkedContextInit (
   //
   // Initialize kext list with kernel pseudo kext.
   //
-  InitializeListHead (&Context->PrelinkedKexts);
-  InitializeListHead (&Context->InjectedKexts);
   PrelinkedKext = InternalCachedPrelinkedKernel (Context);
   if (PrelinkedKext == NULL) {
+    PrelinkedContextFree (Context);
     return EFI_INVALID_PARAMETER;
   }
 
@@ -277,6 +278,7 @@ PrelinkedContextInit (
 
   Context->PrelinkedLastAddress = MACHO_ALIGN (MachoGetLastAddress (&Context->PrelinkedMachContext));
   if (Context->PrelinkedLastAddress == 0) {
+    PrelinkedContextFree (Context);
     return EFI_INVALID_PARAMETER;
   }
 
@@ -289,6 +291,7 @@ PrelinkedContextInit (
              &Context->PrelinkedInfoSection
              );
   if (EFI_ERROR (Status)) {
+    PrelinkedContextFree (Context);
     return Status;
   }
 
@@ -302,6 +305,7 @@ PrelinkedContextInit (
                (MACH_SECTION_ANY **)&Context->InnerInfoSection
                );
     if (EFI_ERROR (Status)) {
+      PrelinkedContextFree (Context);
       return Status;
     }
 
@@ -310,6 +314,7 @@ PrelinkedContextInit (
                                KC_REGION0_SEGMENT
                                );
     if (Context->RegionSegment == NULL) {
+      PrelinkedContextFree (Context);
       return EFI_NOT_FOUND;
     }
 
@@ -318,6 +323,7 @@ PrelinkedContextInit (
                                  KC_LINKEDIT_SEGMENT
                                  );
     if (Context->LinkEditSegment == NULL) {
+      PrelinkedContextFree (Context);
       return EFI_NOT_FOUND;
     }
   } else {
@@ -326,6 +332,7 @@ PrelinkedContextInit (
                                       PRELINK_TEXT_SEGMENT
                                       );
     if (Context->PrelinkedTextSegment == NULL) {
+      PrelinkedContextFree (Context);
       return EFI_NOT_FOUND;
     }
 
@@ -335,6 +342,7 @@ PrelinkedContextInit (
                                       PRELINK_TEXT_SECTION
                                       );
     if (Context->PrelinkedTextSection == NULL) {
+      PrelinkedContextFree (Context);
       return EFI_NOT_FOUND;
     }
   }
