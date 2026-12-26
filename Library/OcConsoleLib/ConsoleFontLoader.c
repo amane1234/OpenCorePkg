@@ -102,7 +102,7 @@ ParseHexFontLine (
     Status = AsciiHexToUintn (&CurrentLine[HEX_LINE_DATA_OFFSET + (Line * 2)], &Data, 2);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_WARN, "%a%u cannot parse bitmap data\n", HEX_FILE_ERROR_PREFIX, LineNumber));
-      break;
+      return EFI_UNSUPPORTED;
     }
 
     LineGlyphData[Line] = (UINT8)Data;

@@ -242,11 +242,14 @@ SwitchMode (
   ASSERT (This->Mode != NULL);
   ASSERT (This->Mode->Info != NULL);
 
-  if (UseCustom) {
+  if (UseCustom && (mGop.Rotation != 0)) {
     Source                      = &mGop.CustomModeInfo;
     This->Mode->FrameBufferBase = 0;
     This->Mode->FrameBufferSize = 0;
   } else {
+    //
+    // Custom mode is the same as the original one without rotation.
+    //
     Source                      = &mGop.OriginalModeInfo;
     This->Mode->FrameBufferBase = mGop.OriginalFrameBufferBase;
     This->Mode->FrameBufferSize = mGop.OriginalFrameBufferSize;
@@ -429,8 +432,8 @@ DirectQueryMode (
 
   SwitchMode (This, FALSE);
   Status = mGop.OriginalGopQueryMode (This, ModeNumber, SizeOfInfo, Info);
+  SwitchMode (This, TRUE);
   if (EFI_ERROR (Status)) {
-    SwitchMode (This, TRUE);
     return Status;
   }
 
