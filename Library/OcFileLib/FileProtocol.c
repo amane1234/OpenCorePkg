@@ -43,7 +43,13 @@ EfiGetEpochDays (
 
   JulianDate = Time->Day + ((153*m + 2)/5) + (365*y) + (y/4) - (y/100) + (y/400) - 32045;
 
-  ASSERT (JulianDate >= EPOCH_JULIAN_DATE);
+  //
+  // Date may be earlier than the epoch or not set at all.
+  //
+  if (JulianDate < EPOCH_JULIAN_DATE) {
+    return 0;
+  }
+
   EpochDays = JulianDate - EPOCH_JULIAN_DATE;
 
   return EpochDays;
@@ -267,6 +273,8 @@ OcFindWritableFileSystem (
       "OCFS: FindWritableFileSystem Fs->Open[%u] failed\n",
       (UINT32)Index
       ));
+
+    Fs->Close (Fs);
   }
 
   FreePool (HandleBuffer);
@@ -454,6 +462,7 @@ OcGetNewestFileFromDirectory (
   UINTN          FileInfoSize;
   UINT32         EpochCurrent;
   UINTN          Index;
+  UINTN          CurrentIndex;
 
   UINTN   LatestIndex;
   UINT32  LatestEpoch;
@@ -541,11 +550,13 @@ OcGetNewestFileFromDirectory (
           Index++;
           continue;
         }
+
+        CurrentIndex = Index++;
       } else {
         //
-        // Reset index counter if the time is different from the last.
+        // This is the first entry with this time to be returned if chosen.
         //
-        Index = 0;
+        CurrentIndex = 0;
       }
 
       //
@@ -553,7 +564,7 @@ OcGetNewestFileFromDirectory (
       //
       if ((FileInfoLatest->FileName[0] == '\0') || (EpochCurrent > EfiTimeToEpoch (&FileInfoLatest->ModificationTime))) {
         CopyMem (FileInfoLatest, FileInfoCurrent, FileInfoSize);
-        LatestIndex = Index;
+        LatestIndex = CurrentIndex;
         LatestEpoch = EfiTimeToEpoch (&FileInfoLatest->ModificationTime);
 
         DEBUG ((DEBUG_VERBOSE, "OCFS: Stored newest file %s\n", FileInfoCurrent->FileName));

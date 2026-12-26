@@ -56,6 +56,9 @@ OcDiskInitializeContext (
   ASSERT (Context != NULL);
   ASSERT (DiskHandle != NULL);
 
+  Context->BlockIo  = NULL;
+  Context->BlockIo2 = NULL;
+
   //
   // Retrieve the Block I/O protocol.
   //
@@ -66,18 +69,16 @@ OcDiskInitializeContext (
                     (VOID **)&Context->BlockIo2
                     );
   } else {
-    Context->BlockIo2 = NULL;
-    Status            = EFI_ABORTED;
+    Status = EFI_ABORTED;
   }
 
   if (EFI_ERROR (Status)) {
-    Status = gBS->HandleProtocol (
-                    DiskHandle,
-                    &gEfiBlockIoProtocolGuid,
-                    (VOID **)&Context->BlockIo
-                    );
-  } else {
-    Context->BlockIo = NULL;
+    Context->BlockIo2 = NULL;
+    Status            = gBS->HandleProtocol (
+                              DiskHandle,
+                              &gEfiBlockIoProtocolGuid,
+                              (VOID **)&Context->BlockIo
+                              );
   }
 
   if (EFI_ERROR (Status)) {
@@ -487,6 +488,9 @@ OcDiskReadElTorito (
   }
 
   DiskHandle = OcPartitionGetDiskHandle (DiskDevicePath);
+  if (DiskHandle == NULL) {
+    return EFI_UNSUPPORTED;
+  }
 
   Status = OcDiskInitializeContext (&DiskContext, DiskHandle, TRUE);
   if (EFI_ERROR (Status)) {
@@ -579,6 +583,7 @@ OcDiskFindSystemPartitionPath (
              );
   if (Result) {
     DEBUG ((DEBUG_INFO, "OCPI: HD node would overflow DP\n"));
+    FreePool (Handles);
     return NULL;
   }
 
@@ -863,12 +868,11 @@ OcGetGptPartitionEntry (
     return NULL;
   }
 
-  if (HdNode->PartitionNumber > Partitions->NumPartitions) {
+  if ((HdNode->PartitionNumber == 0) || (HdNode->PartitionNumber > Partitions->NumPartitions)) {
     DEBUG ((DEBUG_INFO, "OCPI: Partition is OOB\n"));
     return NULL;
   }
 
-  ASSERT (HdNode->PartitionNumber > 0);
   Offset    = ((UINTN)(HdNode->PartitionNumber - 1) * Partitions->PartitionEntrySize);
   PartEntry = (EFI_PARTITION_ENTRY *)((UINTN)Partitions->FirstEntry + Offset);
   //
@@ -1174,6 +1178,7 @@ OcDiskFindActiveMbrPartitionPath (
                  &HasBlockIo2
                  );
   if (DiskHandle == NULL) {
+    FreePool (Handles);
     return NULL;
   }
 
@@ -1182,6 +1187,7 @@ OcDiskFindActiveMbrPartitionPath (
           TRUE
           );
   if (Mbr == NULL) {
+    FreePool (Handles);
     return NULL;
   }
 
@@ -1202,6 +1208,7 @@ OcDiskFindActiveMbrPartitionPath (
   //
   if (ActivePartition == -1) {
     DEBUG ((DEBUG_INFO, "OCPI: No active partitions found in MBR\n"));
+    FreePool (Handles);
     FreePool (Mbr);
     return NULL;
   }
@@ -1218,6 +1225,7 @@ OcDiskFindActiveMbrPartitionPath (
                  );
   if (Result) {
     DEBUG ((DEBUG_INFO, "OCPI: HD node would overflow DP\n"));
+    FreePool (Handles);
     FreePool (Mbr);
     return NULL;
   }
@@ -1254,7 +1262,7 @@ OcDiskFindActiveMbrPartitionPath (
                                           MEDIA_HARDDRIVE_DP
                                           );
       if (HdNode != NULL) {
-        if (HdNode->PartitionStart == *((UINT32 *)Mbr->Partition[ActivePartition].StartingLBA)) {
+        if (HdNode->PartitionStart == ReadUnaligned32 ((UINT32 *)Mbr->Partition[ActivePartition].StartingLBA)) {
           DebugPrintDevicePath (DEBUG_INFO, "OCPI: Got active MBR partition device path", HdDevicePath);
 
           PartitionDevicePath      = HdDevicePath;

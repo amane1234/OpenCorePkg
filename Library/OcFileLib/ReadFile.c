@@ -148,6 +148,8 @@ OcReadFileSize (
              Size
              );
 
+  FileHandle->Close (FileHandle);
+
   return Status;
 }
 
