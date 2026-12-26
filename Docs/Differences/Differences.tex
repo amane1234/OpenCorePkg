@@ -1,7 +1,7 @@
 \documentclass[]{article}
 %DIF LATEXDIFF DIFFERENCE FILE
-%DIF DEL PreviousConfiguration.tex   Sat Oct 31 16:00:52 2026
-%DIF ADD ../Configuration.tex        Sun Dec  6 12:24:58 2026
+%DIF DEL PreviousConfiguration.tex   Sat Dec 26 10:21:13 2026
+%DIF ADD ../Configuration.tex        Sat Dec 26 10:21:13 2026
 
 \usepackage{lmodern}
 \usepackage{amssymb,amsmath}
@@ -83,16 +83,16 @@
 \RequirePackage[normalem]{ulem} %DIF PREAMBLE
 \RequirePackage{color}\definecolor{RED}{rgb}{1,0,0}\definecolor{BLUE}{rgb}{0,0,1} %DIF PREAMBLE
 \providecommand{\DIFaddtex}[1]{{\protect\color{blue}\uwave{#1}}} %DIF PREAMBLE
-\providecommand{\DIFdeltex}[1]{{\protect\color{red}\sout{#1}}} %DIF PREAMBLE
+\providecommand{\DIFdeltex}[1]{{\protect\color{red}\sout{#1}}}                      %DIF PREAMBLE
 %DIF ONLYCHANGEDPAGE PREAMBLE %DIF PREAMBLE
 \RequirePackage{atbegshi} %DIF PREAMBLE
 \RequirePackage{etoolbox} %DIF PREAMBLE
 \RequirePackage{zref} %DIF PREAMBLE
 % redefine label command to write immediately to aux file - page references will be lost %DIF PREAMBLE
-\makeatletter \let\oldlabel\label% Store \label %DIF PREAMBLE
-\renewcommand{\label}[1]{% Update \label to write to the .aux immediately %DIF PREAMBLE
-\zref@wrapper@immediate{\oldlabel{#1}}} %DIF PREAMBLE
-\makeatother %DIF PREAMBLE
+\makeatletter \let\oldlabel\label% Store \label  %DIF PREAMBLE
+\renewcommand{\label}[1]{% Update \label to write to the .aux immediately  %DIF PREAMBLE
+\zref@wrapper@immediate{\oldlabel{#1}}}  %DIF PREAMBLE
+\makeatother  %DIF PREAMBLE
 \newbool{DIFkeeppage} %DIF PREAMBLE
 \newbool{DIFchange} %DIF PREAMBLE
 \boolfalse{DIFkeeppage} %DIF PREAMBLE
@@ -118,11 +118,6 @@
 %DIF HYPERREF PREAMBLE %DIF PREAMBLE
 \providecommand{\DIFadd}[1]{\texorpdfstring{\DIFaddtex{#1}}{#1}} %DIF PREAMBLE
 \providecommand{\DIFdel}[1]{\texorpdfstring{\DIFdeltex{#1}}{}} %DIF PREAMBLE
-%DIF AMSMATHULEM PREAMBLE %DIF PREAMBLE
-\makeatletter %DIF PREAMBLE
-\let\sout@orig\sout %DIF PREAMBLE
-\renewcommand{\sout}[1]{\ifmmode\text{\sout@orig{\ensuremath{#1}}}\else\sout@orig{#1}\fi} %DIF PREAMBLE
-\makeatother %DIF PREAMBLE
 %DIF COLORLISTINGS PREAMBLE %DIF PREAMBLE
 \RequirePackage{listings} %DIF PREAMBLE
 \RequirePackage{color} %DIF PREAMBLE
@@ -137,10 +132,8 @@
 	columns=fullflexible, %DIF PREAMBLE
 	keepspaces=true %DIF PREAMBLE
 } %DIF PREAMBLE
-\lstnewenvironment{DIFverbatim}[1][]{\lstset{style=DIFverbatimstyle}}{} %DIF PREAMBLE
-\lstnewenvironment{DIFverbatim*}[1][]{\lstset{style=DIFverbatimstyle,showspaces=true}}{} %DIF PREAMBLE
-\lstset{extendedchars=\true,inputencoding=utf8}
-
+\lstnewenvironment{DIFverbatim}{\lstset{style=DIFverbatimstyle}}{} %DIF PREAMBLE
+\lstnewenvironment{DIFverbatim*}{\lstset{style=DIFverbatimstyle,showspaces=true}}{} %DIF PREAMBLE
 %DIF END PREAMBLE EXTENSION ADDED BY LATEXDIFF
 
 \begin{document}
@@ -583,8 +576,9 @@ Available entries include:
 \begin{itemize}
 \tightlist
 \item
-  \texttt{BOOTx64.efi} or \texttt{BOOTIa32.efi} \\
-  Initial bootstrap loaders, which load \texttt{OpenCore.efi}. \texttt{BOOTx64.efi}
+  \texttt{BOOTx64.efi} \DIFdelbegin \DIFdel{or }\texttt{\DIFdel{BOOTIa32.efi}} %DIFAUXCMD
+\DIFdelend \\
+  Initial bootstrap \DIFdelbegin \DIFdel{loaders, which load }\DIFdelend \DIFaddbegin \DIFadd{loader, which loads }\DIFaddend \texttt{OpenCore.efi}. \texttt{BOOTx64.efi}
   is loaded by the firmware by default consistent with the UEFI specification. However,
   it may also be renamed and put in a custom location to allow OpenCore coexist alongside
   operating systems, such as Windows, that use \texttt{BOOTx64.efi} files as their loaders.
@@ -921,7 +915,9 @@ To compile and disassemble ACPI tables, the \href{https://github.com/acpica/acpi
 developed by \href{https://www.acpica.org}{ACPICA} can be used. A GUI front-end to iASL compiler
 can be downloaded from \href{https://github.com/acidanthera/MaciASL/releases}{Acidanthera/MaciASL}.
 
-ACPI changes apply globally (to every operating system) with the following effective order:
+\DIFdelbegin \DIFdel{ACPI changes }\DIFdelend \DIFaddbegin \DIFadd{By default, ACPI changes are only exposed to Apple booter, see the }\texttt{\DIFadd{AppleOnly}} \DIFadd{quirk.
+When this quirk is disabled, they }\DIFaddend apply globally (to every operating system)\DIFdelbegin \DIFdel{with the following effective order }\DIFdelend \DIFaddbegin \DIFadd{. In both
+cases the effective order is as follows}\DIFaddend :
 
 \begin{itemize}
 \tightlist
@@ -938,7 +934,12 @@ detection (consistent with the ACPI specification, not possible before the opera
 system boots), operating system chainloading, and difficult ACPI debugging. Hence,
 more attention may be required when writing changes to \texttt{\_OSI}.
 
-Applying the patches early makes it possible to write so called ``proxy'' patches,
+\DIFaddbegin \DIFadd{The }\texttt{\DIFadd{AppleOnly}} \DIFadd{quirk addresses the same problems differently: the changes are
+only exposed at the moment Apple booter is started. It does not replace }\texttt{\DIFadd{\_OSI}} \DIFadd{checks in ACPI tables, which remain
+the preferred approach and are required when the quirk is disabled.
+}
+
+\DIFaddend Applying the patches early makes it possible to write so called ``proxy'' patches,
 where the original method is patched in the original table and is implemented in
 the patched table.
 
@@ -1245,7 +1246,49 @@ patching or the padding of \texttt{NOP} to the remaining area could be considere
 \begin{enumerate}
 
 \item
-  \texttt{FadtEnableReset}\\
+  \DIFaddbegin \texttt{\DIFadd{AppleOnly}}\\
+  \textbf{\DIFadd{Type}}\DIFadd{: }\texttt{\DIFadd{plist\ boolean}}\\
+  \textbf{\DIFadd{Failsafe}}\DIFadd{: }\texttt{\DIFadd{true}}\\
+  \textbf{\DIFadd{Description}}\DIFadd{: Expose ACPI changes to Apple booter only.
+}
+
+  \DIFadd{All ACPI changes, including }\texttt{\DIFadd{Add}}\DIFadd{, }\texttt{\DIFadd{Delete}}\DIFadd{, }\texttt{\DIFadd{Patch}}\DIFadd{,
+  and }\texttt{\DIFadd{Quirks}}\DIFadd{, are prepared at the same time and in the same memory as without
+  this option, but the original firmware tables are then made visible again.
+  Patched tables become visible right before Apple booter starts and are hidden
+  if it returns, for example, due to a boot failure.
+}
+
+  \begin{itemize}
+  \tightlist
+  \item \DIFadd{The decision is made when an image starts, not when a boot entry is
+  chosen. Apple booter started by another bootloader, such as GRUB, therefore gets
+  the patched tables, while the bootloader itself and other operating systems started
+  by it do not.
+  }\item \DIFadd{Apple booter is detected by its path, as for other Apple-specific options.
+  Any }\texttt{\DIFadd{boot.efi}} \DIFadd{file is considered to be Apple booter.
+  }\item \DIFadd{Repeated boot attempts do not add tables more than once.
+  }\item \DIFadd{If the original tables cannot be restored during preparation, the changes
+  remain visible to every operating system, and a warning is logged.
+  }\end{itemize}
+
+  \emph{\DIFadd{Note 1}}\DIFadd{: This option only affects ACPI. For SMBIOS refer to
+  }\texttt{\DIFadd{CustomSMBIOSGuid}}\DIFadd{. }\texttt{\DIFadd{DeviceProperties}} \DIFadd{and }\texttt{\DIFadd{Booter}}
+  \DIFadd{options are not affected.
+}
+
+  \emph{\DIFadd{Note 2}}\DIFadd{: Quirks meant for other operating systems, such as
+  }\texttt{\DIFadd{SyncTableIds}}\DIFadd{, and changes fixing the firmware for them have no effect
+  outside of macOS when this option is enabled. Disable it to apply ACPI changes
+  to every operating system.
+}
+
+  \emph{\DIFadd{Note 3}}\DIFadd{: UEFI tools and drivers see the original firmware tables. Use the
+  }\texttt{\DIFadd{SysReport}} \DIFadd{option to obtain both original and patched tables.
+}
+
+\item
+  \DIFaddend \texttt{FadtEnableReset}\\
   \textbf{Type}: \texttt{plist\ boolean}\\
   \textbf{Failsafe}: \texttt{false}\\
   \textbf{Description}: Provide reset register and flag in FADT table to enable
@@ -1590,9 +1633,9 @@ To view their current state, use the \texttt{pmset -g} command in Terminal.
   \textbf{Failsafe}: \texttt{false}\\
   \textbf{Description}: Clear task switch bit during UEFI runtime services calls.
 
-  This quirk resolves FPU-related crashes in UEFI runtime services when using either the
-  32-bit kernel on a 64-bit UEFI implementation, or the 64-bit kernel on a 32-bit UEFI implementation
-  by removing the task switch (\texttt{TS}) bit from \texttt{CR0} register during their execution.
+  This quirk resolves FPU-related crashes in UEFI runtime services when using \DIFdelbegin \DIFdel{either }\DIFdelend the
+  32-bit kernel on a 64-bit UEFI implementation \DIFdelbegin \DIFdel{, or the 64-bit kernel on a 32-bit UEFI implementation
+  }\DIFdelend by removing the task switch (\texttt{TS}) bit from \texttt{CR0} register during their execution.
   These crashes occur if there is any FPU/SSE instruction usage in UEFI runtime services as XNU
   is unable to handle exceptions from mixed-mode code. This quirk requires \texttt{OC\_FIRMWARE\_RUNTIME}
   protocol implemented in \texttt{OpenRuntime.efi}.
@@ -3127,8 +3170,9 @@ to install and troubleshoot such macOS installations.
           support \texttt{SSSE3}. This is not the case for older 64-bit capable Pentium
           processors, which cause some applications to crash on Mac OS X~10.6. This behaviour
           corresponds to the \texttt{-legacy} kernel boot argument.
-        \item This option is unavailable on Mac OS X~10.4 and 10.5 when running on 64-bit firmware
-          due to an uninitialised 64-bit segment in the XNU kernel, which causes AppleEFIRuntime
+        \item This option is unavailable on Mac OS X~10.4 and 10.5
+          \DIFdelbegin \DIFdel{when running on 64-bit firmware
+          }\DIFdelend due to an uninitialised 64-bit segment in the XNU kernel, which causes AppleEFIRuntime
           to incorrectly execute 64-bit code as 16-bit code.
       \end{itemize}
     \item \texttt{x86\_64} --- Use \texttt{x86\_64} (64-bit) kernel when available.
@@ -3141,12 +3185,18 @@ to install and troubleshoot such macOS installations.
     \item \texttt{arch} argument in image arguments (e.g. when launched
     via UEFI Shell) or in \texttt{boot-args} variable overrides any compatibility
     checks and forces the specified architecture, completing this algorithm.
-    \item OpenCore build architecture restricts capabilities to \texttt{i386}
-      and \texttt{i386-user32} mode for the 32-bit firmware variant.
-    \item Determined EfiBoot version restricts architecture choice:
+    \item \DIFdelbegin \DIFdel{OpenCore build architecture restricts capabilities to }\texttt{\DIFdel{i386}}
+      %DIFAUXCMD
+\DIFdel{and }\texttt{\DIFdel{i386-user32}} %DIFAUXCMD
+\DIFdel{mode for the 32-bit firmware variant.
+    }%DIFDELCMD < \item %%%
+\item %DIFAUXCMD
+\DIFdelend Determined EfiBoot version restricts architecture choice:
       \begin{itemize}
-      \item 10.4-10.5 --- \texttt{i386} or \texttt{i386-user32} (only on 32-bit firmware)
-      \item 10.6 --- \texttt{i386}, \texttt{i386-user32}, or \texttt{x86\_64}
+      \item 10.4-10.5 --- \texttt{i386}
+      \DIFdelbegin \DIFdel{or }\texttt{\DIFdel{i386-user32}} %DIFAUXCMD
+\DIFdel{(only on 32-bit firmware)
+      }\DIFdelend \item 10.6 --- \texttt{i386}, \texttt{i386-user32}, or \texttt{x86\_64}
       \item 10.7 --- \texttt{i386} or \texttt{x86\_64}
       \item 10.8 or newer --- \texttt{x86\_64}
       \end{itemize}
@@ -4127,6 +4177,9 @@ cat Kernel.panic | grep macOSProcessedStackshotData |
   This option will create a \texttt{SysReport} directory in the ESP partition
   unless already present. The directory will contain ACPI, SMBIOS, and audio codec dumps.
   Audio codec dumps require an audio backend driver to be loaded.
+  \DIFaddbegin \DIFadd{ACPI tables provided by the firmware are saved in the }\texttt{\DIFadd{ACPI}} \DIFadd{directory, and the
+  tables with all ACPI changes applied are saved in the }\texttt{\DIFadd{ACPIPatched}} \DIFadd{directory.
+}\DIFaddend 
 
   \emph{Note}: To maintain system integrity, the \texttt{SysReport} option is \textbf{not}
   available in \texttt{RELEASE} builds. Use a \texttt{DEBUG} build if this option is required.
@@ -4232,7 +4285,7 @@ nvram 4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:boot-log |
   \item \texttt{OCAE} --- OcAppleEventLib
   \item \texttt{OCAK} --- OcAppleKernelLib
   \item \texttt{OCAU} --- OcAudioLib
-  \item \texttt{OCA} ---\DIFdelbegin \DIFdel{-}\DIFdelend  OcAcpiLib
+  \item \texttt{OCA} \DIFdelbegin \DIFdel{---- }\DIFdelend \DIFaddbegin \DIFadd{--- }\DIFaddend OcAcpiLib
   \item \texttt{OCBP} --- OcAppleBootPolicyLib
   \item \texttt{OCB} --- OcBootManagementLib
   \item \texttt{OCLBT} --- OcBlitLib
@@ -9772,8 +9825,10 @@ requires several steps and careful configuration of certain settings as explaine
   tools that provide administrative access to the computer, such as UEFI Shell.
 \item Vault the configuration as explained \hyperref[securevaulting]{Vaulting}
   section.
-\item Sign all OpenCore binaries (\texttt{BOOTX64.efi}, \texttt{BOOTIa32.efi},
-  \texttt{OpenCore.efi}, custom launchers) used on this system with
+\item Sign all OpenCore binaries (\texttt{\DIFdelbegin \DIFdel{BOOTX64}\DIFdelend \DIFaddbegin \DIFadd{BOOTx64}\DIFaddend .efi},
+  \DIFdelbegin \texttt{\DIFdel{BOOTIa32.efi}}%DIFAUXCMD
+\DIFdel{,
+  }\DIFdelend \texttt{OpenCore.efi}, custom launchers) used on this system with
   the same private key.
 \item Sign all third-party operating system (not made by Microsoft or Apple)
   bootloaders if needed. For Linux there is an option to install

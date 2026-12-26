@@ -5,22 +5,7 @@
 #  SPDX-License-Identifier: BSD-3-Clause
 ##
 
-#
-# For now disable non-64-bit build; Mac Pro cannot use it, and EDK-II
-# build system does not separate 64 bit and 32 bit .ffs files, which
-# we want to distribute.
-#
-# If we needed all archs in future we could distribute the complete
-# .fv files, from which the .ffs can be re-extracted.
-#
-!if ($(ARCH) == X64)
-
-!if ($(ARCH) == X64)
-  [FV.FfsFilesX64]
-!else
-  [FV.FfsFilesIA32]
-!endif
-
+[FV.FfsFilesX64]
   BlockSize          = 0x10000
   NumBlocks          = 8
   FvAlignment        = 16         #FV alignment and FV attributes setting.
@@ -45,11 +30,7 @@
   #
   INF  OpenCorePkg/Staging/EnableGop/EnableGop.inf
 
-!if ($(ARCH) == X64)
-  [FV.EnableGopDirectX64]
-!else
-  [FV.EnableGopDirectIA32]
-!endif
+[FV.EnableGopDirectX64]
 
   BlockSize          = 0x10000
   NumBlocks          = 8
@@ -79,8 +60,6 @@
   # (We don't care about the FV, rather the intermediate FFS files which are generated during build.)
   #
   INF  OpenCorePkg/Staging/EnableGop/EnableGopDirect.inf
-
-!endif
 
 #
 # Uses patched GenSec to support legacy TianoCompress compression, producing an ffs which matches

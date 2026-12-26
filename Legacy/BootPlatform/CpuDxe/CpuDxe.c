@@ -342,89 +342,6 @@ DumpExceptionDataDebugOut (
 
   ErrorCodeFlag = 0x00027d00;
 
- #ifdef MDE_CPU_IA32
-  DEBUG ((
-    EFI_D_ERROR,
-    "!!!! IA32 Exception Type - %08x !!!!\n",
-    InterruptType
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "EIP - %08x, CS - %08x, EFLAGS - %08x\n",
-    SystemContext.SystemContextIa32->Eip,
-    SystemContext.SystemContextIa32->Cs,
-    SystemContext.SystemContextIa32->Eflags
-    ));
-  if (ErrorCodeFlag & (1 << InterruptType)) {
-    DEBUG ((
-      EFI_D_ERROR,
-      "ExceptionData - %08x\n",
-      SystemContext.SystemContextIa32->ExceptionData
-      ));
-  }
-
-  DEBUG ((
-    EFI_D_ERROR,
-    "EAX - %08x, ECX - %08x, EDX - %08x, EBX - %08x\n",
-    SystemContext.SystemContextIa32->Eax,
-    SystemContext.SystemContextIa32->Ecx,
-    SystemContext.SystemContextIa32->Edx,
-    SystemContext.SystemContextIa32->Ebx
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "ESP - %08x, EBP - %08x, ESI - %08x, EDI - %08x\n",
-    SystemContext.SystemContextIa32->Esp,
-    SystemContext.SystemContextIa32->Ebp,
-    SystemContext.SystemContextIa32->Esi,
-    SystemContext.SystemContextIa32->Edi
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "DS - %08x, ES - %08x, FS - %08x, GS - %08x, SS - %08x\n",
-    SystemContext.SystemContextIa32->Ds,
-    SystemContext.SystemContextIa32->Es,
-    SystemContext.SystemContextIa32->Fs,
-    SystemContext.SystemContextIa32->Gs,
-    SystemContext.SystemContextIa32->Ss
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "GDTR - %08x %08x, IDTR - %08x %08x\n",
-    SystemContext.SystemContextIa32->Gdtr[0],
-    SystemContext.SystemContextIa32->Gdtr[1],
-    SystemContext.SystemContextIa32->Idtr[0],
-    SystemContext.SystemContextIa32->Idtr[1]
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "LDTR - %08x, TR - %08x\n",
-    SystemContext.SystemContextIa32->Ldtr,
-    SystemContext.SystemContextIa32->Tr
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "CR0 - %08x, CR2 - %08x, CR3 - %08x, CR4 - %08x\n",
-    SystemContext.SystemContextIa32->Cr0,
-    SystemContext.SystemContextIa32->Cr2,
-    SystemContext.SystemContextIa32->Cr3,
-    SystemContext.SystemContextIa32->Cr4
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "DR0 - %08x, DR1 - %08x, DR2 - %08x, DR3 - %08x\n",
-    SystemContext.SystemContextIa32->Dr0,
-    SystemContext.SystemContextIa32->Dr1,
-    SystemContext.SystemContextIa32->Dr2,
-    SystemContext.SystemContextIa32->Dr3
-    ));
-  DEBUG ((
-    EFI_D_ERROR,
-    "DR6 - %08x, DR7 - %08x\n",
-    SystemContext.SystemContextIa32->Dr6,
-    SystemContext.SystemContextIa32->Dr7
-    ));
- #else
   DEBUG ((
     EFI_D_ERROR,
     "!!!! X64 Exception Type - %016lx !!!!\n",
@@ -539,7 +456,6 @@ DumpExceptionDataDebugOut (
     SystemContext.SystemContextX64->Dr6,
     SystemContext.SystemContextX64->Dr7
     ));
- #endif
   return;
 }
 
@@ -616,130 +532,6 @@ DumpExceptionDataVgaOut (
   VideoBufferBase = (CHAR16 *)(UINTN)0xb8000;
   VideoBuffer     = (CHAR16 *)(UINTN)0xb8000;
 
- #ifdef MDE_CPU_IA32
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "!!!! IA32 Exception Type - %08x !!!!",
-    InterruptType
-    );
-  VideoBuffer += COLUMN_MAX;
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "EIP - %08x, CS - %08x, EFLAGS - %08x",
-    SystemContext.SystemContextIa32->Eip,
-    SystemContext.SystemContextIa32->Cs,
-    SystemContext.SystemContextIa32->Eflags
-    );
-  VideoBuffer += COLUMN_MAX;
-  if (ErrorCodeFlag & (1 << InterruptType)) {
-    UnicodeSPrintAsciiFormat (
-      VideoBuffer,
-      COLUMN_MAX * sizeof (CHAR16),
-      "ExceptionData - %08x",
-      SystemContext.SystemContextIa32->ExceptionData
-      );
-    VideoBuffer += COLUMN_MAX;
-  }
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "EAX - %08x, ECX - %08x, EDX - %08x, EBX - %08x",
-    SystemContext.SystemContextIa32->Eax,
-    SystemContext.SystemContextIa32->Ecx,
-    SystemContext.SystemContextIa32->Edx,
-    SystemContext.SystemContextIa32->Ebx
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "ESP - %08x, EBP - %08x, ESI - %08x, EDI - %08x",
-    SystemContext.SystemContextIa32->Esp,
-    SystemContext.SystemContextIa32->Ebp,
-    SystemContext.SystemContextIa32->Esi,
-    SystemContext.SystemContextIa32->Edi
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "DS - %08x, ES - %08x, FS - %08x, GS - %08x, SS - %08x",
-    SystemContext.SystemContextIa32->Ds,
-    SystemContext.SystemContextIa32->Es,
-    SystemContext.SystemContextIa32->Fs,
-    SystemContext.SystemContextIa32->Gs,
-    SystemContext.SystemContextIa32->Ss
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "GDTR - %08x %08x, IDTR - %08x %08x",
-    SystemContext.SystemContextIa32->Gdtr[0],
-    SystemContext.SystemContextIa32->Gdtr[1],
-    SystemContext.SystemContextIa32->Idtr[0],
-    SystemContext.SystemContextIa32->Idtr[1]
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "LDTR - %08x, TR - %08x",
-    SystemContext.SystemContextIa32->Ldtr,
-    SystemContext.SystemContextIa32->Tr
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "CR0 - %08x, CR2 - %08x, CR3 - %08x, CR4 - %08x",
-    SystemContext.SystemContextIa32->Cr0,
-    SystemContext.SystemContextIa32->Cr2,
-    SystemContext.SystemContextIa32->Cr3,
-    SystemContext.SystemContextIa32->Cr4
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "DR0 - %08x, DR1 - %08x, DR2 - %08x, DR3 - %08x",
-    SystemContext.SystemContextIa32->Dr0,
-    SystemContext.SystemContextIa32->Dr1,
-    SystemContext.SystemContextIa32->Dr2,
-    SystemContext.SystemContextIa32->Dr3
-    );
-  VideoBuffer += COLUMN_MAX;
-
-  UnicodeSPrintAsciiFormat (
-    VideoBuffer,
-    COLUMN_MAX * sizeof (CHAR16),
-    "DR6 - %08x, DR7 - %08x",
-    SystemContext.SystemContextIa32->Dr6,
-    SystemContext.SystemContextIa32->Dr7
-    );
-  VideoBuffer += COLUMN_MAX;
-  VideoBuffer  = DumpMemoryVgaOut (
-                   VideoBuffer,
-                   COLUMN_MAX,
-                   (UINTN)SystemContext.SystemContextIa32->Esp,
-                   128U
-                   );
-  VideoBuffer = DumpMemoryVgaOut (
-                  VideoBuffer,
-                  COLUMN_MAX,
-                  (UINTN)SystemContext.SystemContextIa32->Eip - 64U,
-                  128U
-                  );
- #else
   UnicodeSPrintAsciiFormat (
     VideoBuffer,
     COLUMN_MAX * sizeof (CHAR16),
@@ -915,7 +707,6 @@ DumpExceptionDataVgaOut (
                   (UINTN)SystemContext.SystemContextX64->Rip - 64U,
                   128U
                   );
- #endif
 
   for (Index = 0; Index < COLUMN_MAX * ROW_MAX; Index++) {
     if (Index > (UINTN)(VideoBuffer - VideoBufferBase)) {

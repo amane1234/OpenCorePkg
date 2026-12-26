@@ -71,8 +71,7 @@ MemoryAbove1MB.PhysicalStart <--------------------------------------------------
                         <- Phit.EfiFreeMemoryTop ------+           |               |
         MemoryDescriptor (For ACPINVS, ACPIReclaim)    |    4M = CONSUMED_MEMORY   |
                                                        |           |               |
-        Permament 4G PageTable for IA32 or      MemoryAllocation   |               |
-        Permament 64G PageTable for X64                |           |               |
+        Permament 64G PageTable                 MemoryAllocation   |               |
                         <------------------------------+           |               |
         Permament Stack (0x20 Pages = 128K)                        |               |
                         <- Phit.EfiMemoryTop ----------+-----------+---------------+

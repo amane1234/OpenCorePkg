@@ -7,7 +7,7 @@
 cd "$(dirname "$0")" || exit 1
 
 usage () {
-  echo "Usage: $(basename "$0") [X64|IA32|EFI]"
+  echo "Usage: $(basename "$0") [X64|EFI]"
   exit 1
 }
 
@@ -20,7 +20,7 @@ missing_files () {
 if [ $# -gt 1 ]; then
   usage
 elif [ $# -eq 1 ]; then
-  if [ "$1" != "X64" ] && [ "$1" != "IA32" ] && [ "$1" != "EFI" ]; then
+  if [ "$1" != "X64" ] && [ "$1" != "EFI" ]; then
     usage
   fi
   ARCHS=$1

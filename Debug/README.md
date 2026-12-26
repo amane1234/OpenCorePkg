@@ -37,16 +37,14 @@ be broken at during GDB/LLDB init.
 #### VMware Configuration
 
 VMware Fusion contains a dedicated debugStub, which can be enabled by adding the following
-lines to .vmx file. Afterwards vmware-vmx will listen on TCP ports 8832 and 8864 (on the host)
-for 32-bit and 64-bit gdb connections respectively, similarly to QEMU:
+lines to .vmx file. Afterwards vmware-vmx will listen on TCP port 8864 (on the host)
+for 64-bit gdb connections, similarly to QEMU:
 ```
-debugStub.listen.guest32 = "TRUE"
 debugStub.listen.guest64 = "TRUE"
 ```
 
 In case the debugging session is remote the following lines should be appended:
 ```
-debugStub.listen.guest32.remote = "TRUE"
 debugStub.listen.guest64.remote = "TRUE"
 ```
 
@@ -257,28 +255,6 @@ For example, this is a working `launch.json` file for both LLDB and GDB debuggin
             }
         },
         {
-            "name": "OC lldb (32/32)",
-            "type": "cppdbg",
-            "request": "launch",
-            "targetArchitecture": "x86",
-            "program": "${workspaceFolder}/Debug/GdbSyms/Bin/Ia32_XCODE5/GdbSyms.dll",
-            "cwd": "${workspaceFolder}/Debug",
-            "MIMode": "lldb",
-            "customLaunchSetupCommands": [
-                {"text": "gdb-remote localhost:8832"},
-                {"text": "target create GdbSyms/Bin/Ia32_XCODE5/GdbSyms.dll", "ignoreFailures": true},
-                {"text": "command script import Scripts/lldb_uefi.py"},
-                {"text": "command script add -c lldb_uefi.ReloadUefi reload-uefi"},
-                {"text": "reload-uefi"},
-            ],
-            "launchCompleteCommand": "exec-continue",
-            "logging": {
-                "engineLogging": false,
-                "trace": true,
-                "traceResponse": true
-            }
-        },
-        {
             "name": "OC gdb",
             "type": "cppdbg",
             "request": "launch",
@@ -291,29 +267,6 @@ For example, this is a working `launch.json` file for both LLDB and GDB debuggin
                 {"text": "set arch i386:x86-64:intel"},
                 {"text": "symbol-file ${workspaceFolder}/Debug/GdbSyms/Bin/X64_GCC5/GdbSyms.debug"},
                 {"text": "target remote localhost:8864"},
-                {"text": "source ${workspaceFolder}/Debug/Scripts/gdb_uefi.py"},
-                {"text": "reload-uefi"},
-            ],
-            "launchCompleteCommand": "exec-continue",
-            "logging": {
-                "engineLogging": false,
-                "trace": true,
-                "traceResponse": true
-            }
-        },
-        {
-            "name": "OC gdb (32/32)",
-            "type": "cppdbg",
-            "request": "launch",
-            "targetArchitecture": "x86",
-            "program": "${workspaceFolder}/Debug/GdbSyms/Bin/Ia32_GCC5/GdbSyms.debug",
-            "cwd": "${workspaceFolder}/Debug",
-            "MIMode": "gdb",
-            "stopAtEntry": true,
-            "setupCommands": [
-                {"text": "set arch i386"},
-                {"text": "symbol-file ${workspaceFolder}/Debug/GdbSyms/Bin/Ia32_GCC5/GdbSyms.debug"},
-                {"text": "target remote localhost:8832"},
                 {"text": "source ${workspaceFolder}/Debug/Scripts/gdb_uefi.py"},
                 {"text": "reload-uefi"},
             ],

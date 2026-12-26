@@ -790,19 +790,9 @@ OcLoadBooterUefiSupport (
         //
         Patch->Arch = OC_BLOB_GET (&UserPatch->Arch);
         if ((Patch->Arch[0] != '\0') && (AsciiStrCmp (Patch->Arch, "Any") != 0)) {
- #if defined (MDE_CPU_X64)
           if (AsciiStrCmp (Patch->Arch, "x86_64") != 0) {
             continue;
           }
-
- #elif defined (MDE_CPU_IA32)
-          if (AsciiStrCmp (Patch->Arch, "i386") != 0) {
-            continue;
-          }
-
- #else
-          #error "Unsupported architecture"
- #endif
         }
 
         //

@@ -57,14 +57,6 @@
   X64/Canary.nasm
   X64/GS.nasm          | MSFT
 
-[Sources.Ia32]
-  Ia32/EnterDxeCore.c
-  Ia32/Paging.c
-  Ia32/VirtualMemory.h
-  Ia32/Canary.nasm
-  Ia32/GS.nasm         | MSFT
-  Ia32/GS.nasm         | CLANGPDB
-
 [Pcd]
   gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask            ## CONSUMES
   gOpenCorePkgTokenSpaceGuid.PcdCanaryAllowRdtscFallback   ## CONSUMES

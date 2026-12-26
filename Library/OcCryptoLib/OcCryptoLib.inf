@@ -25,7 +25,7 @@
 
 
 #
-#  VALID_ARCHITECTURES           = IA32 X64
+#  VALID_ARCHITECTURES           = X64
 #
 
 [Sources]
@@ -48,10 +48,6 @@
   BigNumPrimitives.c
   BigNumMontgomery.c
   Sha2Internal.h
-
-[Sources.Ia32]
-  Cpu32/BigNumWordMul64.c
-  Sha512AccelDummy.c
 
 [Sources.X64]
   Cpu64/BigNumWordMul64.c

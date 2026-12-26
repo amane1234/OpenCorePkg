@@ -64,7 +64,6 @@ OcKernelConfigureCapabilities (
 
   //
   // Reset to the default value.
-  // Capabilities will always have K64 stripped when compiled for IA32.
   //
   mUse32BitKernel = (Capabilities & OC_KERN_CAPABILITY_K64_U64) == 0;
 
@@ -117,7 +116,7 @@ OcKernelConfigureCapabilities (
   // Determine requested arch.
   //
   // There are issues with booting with -legacy on 10.4 and 10.5, and EFI64.
-  // We can only use this on 10.6, or on 10.4/10.5 if on EFI32.
+  // We can only use this on 10.6.
   //
   // i386-user32 is not supported on 10.7, fallback to i386.
   //
@@ -127,10 +126,7 @@ OcKernelConfigureCapabilities (
   } else if (AsciiStrCmp (KernelArch, "i386") == 0) {
     RequestedArch = OC_KERN_CAPABILITY_K32_U64;
   } else if (  AsciiStrCmp (KernelArch, "i386-user32") == 0
- #if defined (MDE_CPU_X64)
-            && (IsSnowLeo || IsLion)
- #endif
-               )
+            && (IsSnowLeo || IsLion))
   {
     if (!IsLion) {
       RequestedArch = OC_KERN_CAPABILITY_K32_U32;
@@ -147,9 +143,7 @@ OcKernelConfigureCapabilities (
   // See also note above regarding 10.4 and 10.5.
   //
   if (  RequestedArch == 0
- #if defined (MDE_CPU_X64)
      && IsSnowLeo
- #endif
      && (mOcCpuInfo->ExtFeatures & CPUID_EXTFEATURE_EM64T) != 0
      && (mOcCpuInfo->Features & CPUID_FEATURE_SSSE3) == 0
      && (Capabilities & OC_KERN_CAPABILITY_K32_U32) != 0)

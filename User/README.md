@@ -34,11 +34,10 @@ Additional variables are supported to adjust the compilation process.
 - `FUZZ_JOBS=2` — run with 2 fuzzing jobs (defaults to 4).
 - `FUZZ_MEM=1024` - run with 1024 MB fuzzing memory limit (defaults to 4096)*.
 - `SANITIZE=1` — build with LLVM sanitizers enabled.
-- `CC=cc` — build with `cc` compiler (e.g. `i686-w64-mingw32-gcc` for Windows).
+- `CC=cc` — build with `cc` compiler (e.g. `x86_64-w64-mingw32-gcc` for Windows).
 - `DIST=Target` — build for target `Target` (e.g. `Darwin`, `Linux`, `Windows`).
-- `STRIP=strip` — build with `strip` stripping tool (e.g. `i686-w64-mingw32-strip` for Windows).
+- `STRIP=strip` — build with `strip` stripping tool (e.g. `x86_64-w64-mingw32-strip` for Windows).
 - `OC_PATH` - path to OpenCorePkg for out-of-tree utilities (defaults to `../..`).
-- `UDK_ARCH=Ia32` — build with 32-bit UDK architecture (defaults to `X64`).
 - `UDK_PATH=/path/to/UDK` — build with custom UDK path (defaults to `$PACKAGES_PATH`).
 - `WERROR=1` — treat compiler warnings as errors.
 - `SYDR=1` — change `$(SUFFIX)` to store compilation results for Sydr DSE in a directory distinct from the default one.
@@ -75,21 +74,13 @@ built by `buildutil()` in `build_oc.tool`) must NOT:
 
 ### Example 1
 
-To build 32-bit version of utility on macOS (use High Sierra 10.13 or below):
+To build for Windows (requires MinGW installed) use the following command:
 
 ```sh
-UDK_ARCH=Ia32 make
+CC=x86_64-w64-mingw32-gcc STRIP=x86_64-w64-mingw32-strip DIST=Windows make
 ```
 
 ### Example 2
-
-To build for 32-bit Windows (requires MinGW installed) use the following command:
-
-```sh
-UDK_ARCH=Ia32 CC=i686-w64-mingw32-gcc STRIP=i686-w64-mingw32-strip DIST=Windows make
-```
-
-### Example 3
 
 To build with LLVM sanitizers use the following command:
 
@@ -97,7 +88,7 @@ To build with LLVM sanitizers use the following command:
 DEBUG=1 SANITIZE=1 make
 ```
 
-### Example 4
+### Example 3
 
 Perform fuzzing and generate coverage report:
 
@@ -111,7 +102,7 @@ COVERAGE=1 DEBUG=1 make coverage
 
 **Note**: fuzzing corpus is saved in `FUZZDICT`.
 
-### Example 5
+### Example 4
 
 Perform fuzzing with the help of [Sydr](https://www.ispras.ru/en/technologies/crusher/) tool (path to which should be in `$PATH`):
 
@@ -133,8 +124,7 @@ COVERAGE=1 DEBUG=1 make coverage
 
 Most UDK variables are available due to including the original headers.
 
-- To distinguish target platform `MDE_CPU_*` variables can be used.
-  For example, `MDE_CPU_IA32` for 32-bit Intel and `MDE_CPU_X64` for 64-bit Intel.
+- Only the X64 platform is supported, hence `MDE_CPU_X64` is always defined.
 - To distinguish from normal UEFI compilation use `EFIUSER` variable.
 - To detect debug build use `EFIUSER_DEBUG` variable.
 - To detect sanitizing status use `SANITIZE_TEST`.

@@ -532,16 +532,6 @@ AppleMapPrepareBooterState (
   Patch kernel entry point with KernelJump to later land in AppleMapPrepareKernelState.
 
   @param[in,out]  BootCompat          Boot compatibility context.
-**/
-VOID
-AppleMapPrepareKernelJump32 (
-  IN OUT BOOT_COMPAT_CONTEXT  *BootCompat
-  );
-
-/**
-  Patch kernel entry point with KernelJump to later land in AppleMapPrepareKernelState.
-
-  @param[in,out]  BootCompat          Boot compatibility context.
   @param[in]      CallGate            Kernel call gate address.
   @param[in]      HookAddress         The function address to jump to when
                                       entering the kernel call gate.
@@ -593,30 +583,6 @@ AppleMapPrepareMemState (
   IN     UINTN                  DescriptorSize,
   IN     UINT32                 DescriptorVersion,
   IN     EFI_MEMORY_DESCRIPTOR  *MemoryMap
-  );
-
-/**
-  Assembly wrapper for AppleMapPrepareKernelState32.
-  Used to convert calling conventions and fixup registers.
-**/
-VOID
-AsmAppleMapPrepareKernelState32 (
-  VOID
-  );
-
-/**
-  Prepare environment for Apple kernel bootloader in boot or wake cases.
-  This callback arrives when boot.efi jumps to kernel entry point.
-  Should transfer control to restored kernel entry point with the same arguments.
-
-  @param[in]  Args         Case-specific kernel argument handle.
-
-  @returns Case-specific value if any.
-**/
-UINTN
-EFIAPI
-AppleMapPrepareKernelState32 (
-  IN UINTN  Args
   );
 
 /**

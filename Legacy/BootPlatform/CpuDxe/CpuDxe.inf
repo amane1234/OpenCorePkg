@@ -38,9 +38,6 @@
   BaseMemoryLib
   OcLegacyThunkLib
 
-[Sources.Ia32]
-  Ia32/CpuInterrupt.nasm
-
 [Sources.X64]
   X64/CpuInterrupt.nasm
  

@@ -1,5 +1,5 @@
 /** @file
-  Timer Library functions built upon ACPI on IA32/x64.
+  Timer Library functions built upon ACPI on x64.
 
   ACPI power management timer is a 24-bit or 32-bit fixed rate free running count-up
   timer that runs off a 3.579545 MHz clock.

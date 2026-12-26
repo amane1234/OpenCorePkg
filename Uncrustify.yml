@@ -19,7 +19,6 @@ exclude_list:
   - Library/OcAfterBootCompatLib/RelocationCallGate.h
   - Library/OcAppleImg4Lib/libDER_config.h
   - Library/OcAppleKernelLib/LegacyBcopy.h
-  - Library/OcCompilerIntrinsicsLib/MsvcMath32.c
   - Library/OcGuardLib/Ubsan.c
   - Library/OcGuardLib/Ubsan.h
   - Library/OcGuardLib/UbsanPrintf.c

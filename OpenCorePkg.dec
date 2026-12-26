@@ -30,46 +30,6 @@
   Include/Nvidia
   Include/VMware
 
-[Includes.AArch64]
-  # Include/AMI/AArch64
-  # Include/Acidanthera/AArch64
-  Include/Apple/AArch64
-  # Include/Generic/AArch64
-  # Include/Intel/AArch64
-  # Include/Microsoft/AArch64
-  # Include/Nvidia/AArch64
-  # Include/VMware/AArch64
-
-[Includes.Arm]
-  # Include/AMI/Arm
-  # Include/Acidanthera/Arm
-  Include/Apple/Arm
-  # Include/Generic/Arm
-  # Include/Intel/Arm
-  # Include/Microsoft/Arm
-  # Include/Nvidia/Arm
-  # Include/VMware/Arm
-
-[Includes.Ebc]
-  # Include/AMI/Ebc
-  # Include/Acidanthera/Ebc
-  Include/Apple/Ebc
-  # Include/Generic/Ebc
-  # Include/Intel/Ebc
-  # Include/Microsoft/Ebc
-  # Include/Nvidia/Ebc
-  # Include/VMware/Ebc
-
-[Includes.Ia32]
-  # Include/AMI/Ia32
-  # Include/Acidanthera/Ia32
-  Include/Apple/Ia32
-  # Include/Generic/Ia32
-  # Include/Intel/Ia32
-  # Include/Microsoft/Ia32
-  # Include/Nvidia/Ia32
-  # Include/VMware/Ia32
-
 [Includes.X64]
   # Include/AMI/X64
   # Include/Acidanthera/X64

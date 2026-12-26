@@ -14,8 +14,7 @@
 ##
 
   BlockSize          = 0x10000
-  # Required IA32 size is ~1 block bigger than required X64 size for each
-  # build, so just use minimum IA32 sizes for both.
+  # Sizes are ~1 block bigger than the minimum required for each build.
 !if ($(TARGET) == RELEASE)
   NumBlocks          = 0x8        #GenFv image size 0x80000
 !else

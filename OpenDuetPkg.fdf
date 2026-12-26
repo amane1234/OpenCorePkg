@@ -18,11 +18,7 @@
 #
 # Normal DUET build (with USB and ATA/AHCI drivers)
 #
-!if ($(ARCH) == X64)
-  [FV.DuetEfiMainFvX64]
-!else
-  [FV.DuetEfiMainFvIA32]
-!endif
+[FV.DuetEfiMainFvX64]
 
   !include OpenDuetPkgDefines.fdf.inc
 
@@ -42,11 +38,7 @@
 #
 # Alternative DUET build (with Block I/O driver)
 #
-!if ($(ARCH) == X64)
-  [FV.DuetEfiMainFvBlockIoX64]
-!else
-  [FV.DuetEfiMainFvBlockIoIA32]
-!endif
+[FV.DuetEfiMainFvBlockIoX64]
 
   !include OpenDuetPkgDefines.fdf.inc
 

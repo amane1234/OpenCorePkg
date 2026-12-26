@@ -43,13 +43,13 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 ///
 /// There is no standard way to detect endianness in EDK2 (yet).
-/// Provide MACH_LITTLE_ENDIAN on IA32 and X64 platforms by default,
+/// Provide MACH_LITTLE_ENDIAN on X64 platforms by default,
 /// as they are strictly little endian.
 ///
 #if !defined (MACH_LITTLE_ENDIAN) && !defined (MACH_BIG_ENDIAN)
-  #if defined (MDE_CPU_IA32) || defined (MDE_CPU_X64)
+  #if defined (MDE_CPU_X64)
 #define MACH_LITTLE_ENDIAN
-  #endif ///< defined (MDE_CPU_IA32) || defined(MDE_CPU_X64)
+  #endif ///< defined (MDE_CPU_X64)
 #endif ///< !defined(MACH_LITTLE_ENDIAN) && !defined(MACH_BIG_ENDIAN)
 
 ///

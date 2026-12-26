@@ -516,8 +516,8 @@ Available entries include:
 \begin{itemize}
 \tightlist
 \item
-  \texttt{BOOTx64.efi} or \texttt{BOOTIa32.efi} \\
-  Initial bootstrap loaders, which load \texttt{OpenCore.efi}. \texttt{BOOTx64.efi}
+  \texttt{BOOTx64.efi} \\
+  Initial bootstrap loader, which loads \texttt{OpenCore.efi}. \texttt{BOOTx64.efi}
   is loaded by the firmware by default consistent with the UEFI specification. However,
   it may also be renamed and put in a custom location to allow OpenCore coexist alongside
   operating systems, such as Windows, that use \texttt{BOOTx64.efi} files as their loaders.
@@ -1566,9 +1566,8 @@ To view their current state, use the \texttt{pmset -g} command in Terminal.
   \textbf{Failsafe}: \texttt{false}\\
   \textbf{Description}: Clear task switch bit during UEFI runtime services calls.
 
-  This quirk resolves FPU-related crashes in UEFI runtime services when using either the
-  32-bit kernel on a 64-bit UEFI implementation, or the 64-bit kernel on a 32-bit UEFI implementation
-  by removing the task switch (\texttt{TS}) bit from \texttt{CR0} register during their execution.
+  This quirk resolves FPU-related crashes in UEFI runtime services when using the
+  32-bit kernel on a 64-bit UEFI implementation by removing the task switch (\texttt{TS}) bit from \texttt{CR0} register during their execution.
   These crashes occur if there is any FPU/SSE instruction usage in UEFI runtime services as XNU
   is unable to handle exceptions from mixed-mode code. This quirk requires \texttt{OC\_FIRMWARE\_RUNTIME}
   protocol implemented in \texttt{OpenRuntime.efi}.
@@ -3103,7 +3102,7 @@ to install and troubleshoot such macOS installations.
           support \texttt{SSSE3}. This is not the case for older 64-bit capable Pentium
           processors, which cause some applications to crash on Mac OS X~10.6. This behaviour
           corresponds to the \texttt{-legacy} kernel boot argument.
-        \item This option is unavailable on Mac OS X~10.4 and 10.5 when running on 64-bit firmware
+        \item This option is unavailable on Mac OS X~10.4 and 10.5
           due to an uninitialised 64-bit segment in the XNU kernel, which causes AppleEFIRuntime
           to incorrectly execute 64-bit code as 16-bit code.
       \end{itemize}
@@ -3117,11 +3116,9 @@ to install and troubleshoot such macOS installations.
     \item \texttt{arch} argument in image arguments (e.g. when launched
     via UEFI Shell) or in \texttt{boot-args} variable overrides any compatibility
     checks and forces the specified architecture, completing this algorithm.
-    \item OpenCore build architecture restricts capabilities to \texttt{i386}
-      and \texttt{i386-user32} mode for the 32-bit firmware variant.
     \item Determined EfiBoot version restricts architecture choice:
       \begin{itemize}
-      \item 10.4-10.5 --- \texttt{i386} or \texttt{i386-user32} (only on 32-bit firmware)
+      \item 10.4-10.5 --- \texttt{i386}
       \item 10.6 --- \texttt{i386}, \texttt{i386-user32}, or \texttt{x86\_64}
       \item 10.7 --- \texttt{i386} or \texttt{x86\_64}
       \item 10.8 or newer --- \texttt{x86\_64}
@@ -9747,7 +9744,7 @@ requires several steps and careful configuration of certain settings as explaine
   tools that provide administrative access to the computer, such as UEFI Shell.
 \item Vault the configuration as explained \hyperref[securevaulting]{Vaulting}
   section.
-\item Sign all OpenCore binaries (\texttt{BOOTX64.efi}, \texttt{BOOTIa32.efi},
+\item Sign all OpenCore binaries (\texttt{BOOTx64.efi},
   \texttt{OpenCore.efi}, custom launchers) used on this system with
   the same private key.
 \item Sign all third-party operating system (not made by Microsoft or Apple)

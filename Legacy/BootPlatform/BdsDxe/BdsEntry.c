@@ -74,11 +74,7 @@ BdsInitialize (
   EFI_STATUS  Status;
   VOID        *ReturnUnsupported;
 
- #ifdef MDE_CPU_X64
   STATIC UINT8  mReturnUnsupported[] = { 0x48, 0xB8, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xC3 };
- #else
-  STATIC UINT8  mReturnUnsupported[] = { 0xB8, 0x03, 0x00, 0x00, 0x80, 0xC3 };
- #endif
 
   //
   // Provide dummy functions

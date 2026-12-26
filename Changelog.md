@@ -22,6 +22,8 @@ Ersiter
 - Fixed hibernate wake accepting a key or signature of the wrong size and an unverified `boot-image` rewrite
 - Added `AppleOnly` ACPI quirk (enabled by default) to expose ACPI changes to Apple booter only and to return to firmware tables when it fails
 - Added patched ACPI tables to `SysReport`
+- Dropped support for all firmware architectures except X64, including IA32 OpenCore and OpenDuet builds (32-bit macOS kernels remain supported)
+- Changed Windows utilities to be built as 64-bit binaries
 
 #### v1.0.8
 - Fixed macrecovery utility on Windows, thx @pzhlkj6612

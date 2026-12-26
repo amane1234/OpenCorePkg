@@ -11,7 +11,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 **/
 
-#include "../BigNumLib.h"
+#include "../../Library/OcCryptoLib/BigNumLib.h"
 
 OC_BN_WORD
 BigNumWordMul64 (

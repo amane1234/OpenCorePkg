@@ -65,7 +65,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // Try to provide a somewhat adequate size_t implementation.
 // Have to be careful about -Wformat warnings in Clang.
 #if defined(__GNUC__) || defined(__clang__)
-#if defined(MDE_CPU_X64) || defined(MDE_CPU_IA32)
+#if defined(MDE_CPU_X64)
 #include <stddef.h>
 
 #ifndef __SSIZE_TYPE__

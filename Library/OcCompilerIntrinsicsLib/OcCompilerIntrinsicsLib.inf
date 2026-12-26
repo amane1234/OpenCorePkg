@@ -20,9 +20,6 @@
 [Sources]
   OcCompilerIntrinsicsLib.c
 
-[Sources.Ia32]
-  MsvcMath32.c | MSFT
-
 [Packages]
   MdePkg/MdePkg.dec
   OpenCorePkg/OpenCorePkg.dec

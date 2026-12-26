@@ -51,15 +51,15 @@ buildutil() {
     echo "Building ${util}..."
     make -j "$cores" USE_SHARED_OBJS=1 || exit 1
     #
-    # FIXME: Do not build RsaTool for Win32 without OpenSSL.
+    # FIXME: Do not build RsaTool for Windows without OpenSSL.
     #
     if [ "$util" = "RsaTool" ] && [ "$HAS_OPENSSL_W32BUILD" != "1" ]; then
       continue
     fi
 
-    if [ "$(which i686-w64-mingw32-gcc)" != "" ]; then
+    if [ "$(which x86_64-w64-mingw32-gcc)" != "" ]; then
       echo "Building ${util} for Windows..."
-      UDK_ARCH=Ia32 CC=i686-w64-mingw32-gcc STRIP=i686-w64-mingw32-strip DIST=Windows make -j "$cores" USE_SHARED_OBJS=1 || exit 1
+      UDK_ARCH=X64 CC=x86_64-w64-mingw32-gcc STRIP=x86_64-w64-mingw32-strip DIST=Windows make -j "$cores" USE_SHARED_OBJS=1 || exit 1
     fi
     if [ "$(which x86_64-linux-musl-gcc)" != "" ]; then
       echo "Building ${util} for Linux..."
@@ -149,11 +149,7 @@ package() {
     printf "%s" "OpenCore" > "${dstdir}/${arch}/EFI/OC/.contentFlavour" || exit 1
     printf "%s" "Disabled" > "${dstdir}/${arch}/EFI/OC/.contentVisibility" || exit 1
 
-    local suffix="${arch}"
-    if [ "${suffix}" = "X64" ]; then
-      suffix="x64"
-    fi
-    cp "${arch}/Bootstrap.efi" "${dstdir}/${arch}/EFI/BOOT/BOOT${suffix}.efi" || exit 1
+    cp "${arch}/Bootstrap.efi" "${dstdir}/${arch}/EFI/BOOT/BOOTx64.efi" || exit 1
     printf "%s" "OpenCore" > "${dstdir}/${arch}/EFI/BOOT/.contentFlavour" || exit 1
     printf "%s" "Disabled" > "${dstdir}/${arch}/EFI/BOOT/.contentVisibility" || exit 1
 
@@ -392,7 +388,7 @@ package() {
 
 cd "$(dirname "$0")" || exit 1
 if [ "$ARCHS" = "" ]; then
-  ARCHS=(X64 IA32)
+  ARCHS=(X64)
   export ARCHS
 fi
 SELFPKG=OpenCorePkg

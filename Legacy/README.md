@@ -19,11 +19,11 @@ Acidanthera variant of DuetPkg. Specialties:
 2. `boot0` finds active MBR or ESP GPT partition.
 3. `boot0` loads `boot1` from found partition at `E000h`.
 4. `boot1` finds `boot` file at partition root.
-5. `boot1` loads `boot` at `20000h` (begins with `StartX64` or `StartIA32`).
-6. `Start` enables paging (prebuilt for `X64` or generated for `IA32`).
-7. `Start` switches to native CPU mode (`X64` or `IA32`) with paging.
-8. `Start` jumps to concatentated `EfiXX` at `21000h` (`Efi64` or `Efi32`).
-9. `EfiXX` loads `EfiLdr` (concatenated after `EfiXX`) at `10000h`.
+5. `boot1` loads `boot` at `20000h` (begins with `StartX64`).
+6. `Start` enables paging with prebuilt page tables.
+7. `Start` switches to native CPU mode (`X64`) with paging.
+8. `Start` jumps to concatentated `EfiX64` at `21000h`.
+9. `EfiX64` loads `EfiLdr` (concatenated after `EfiX64`) at `10000h`.
 10. `EfiLdr` decompresses and maps `DUETFV`, `DxeIpl`, `DxeCore`.
 11. `EfiLdr` jumps to `DxeIpl`, which starts `DxeCore` from `DUETFV`.
 12. `DxeCore` starts BDS, which loads `EFI/OC/OpenCore.efi`.
@@ -33,7 +33,7 @@ Acidanthera variant of DuetPkg. Specialties:
 | `boot0`   | `7C00h`     |             |
 | `boot1`   | `E000h`     |             |
 | `Start`   | `20000h`    | `20000h`    |
-| `EfiXX`   | `21000h`    | `21000h`    |
+| `EfiX64`  | `21000h`    | `21000h`    |
 | `EfiLdr`  | `22000h`    | `10000h`    |
 | `DxeIpl`+ | `22000h+`   | `???`       |
 
@@ -52,8 +52,6 @@ As an alternative it is possible to perform in-tree compilation by using `INTREE
 ```
 TARGETARCH=X64 TARGET=RELEASE INTREE=1 DuetPkg/macbuild.tool
 ```
-
-*Note*: 32-bit version may not work properly when compiled with older Xcode version (tested 11.4.1).
 
 ## Configuration
 

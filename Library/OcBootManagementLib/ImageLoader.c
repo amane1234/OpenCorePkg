@@ -46,13 +46,7 @@
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Library/PrintLib.h>
 
-#if defined (MDE_CPU_IA32)
-#define OC_IMAGE_FILE_MACHINE  IMAGE_FILE_MACHINE_I386
-#elif defined (MDE_CPU_X64)
 #define OC_IMAGE_FILE_MACHINE  IMAGE_FILE_MACHINE_X64
-#else
-  #error Unsupported architecture.
-#endif
 
 STATIC EFI_GUID  mOcLoadedImageProtocolGuid = {
   0x1f3c963d, 0xf9dc, 0x4537, { 0xbb, 0x06, 0xd8, 0x08, 0x46, 0x4a, 0x85, 0x2e }
@@ -721,21 +715,8 @@ DetectCapabilities (
              &Result
              );
 
- #ifdef MDE_CPU_IA32
   //
-  // For IA32 mode the only question is whether we support K32_64.
-  // This starts with 10.7, and in theory is valid for some early
-  // developer preview 10.8 images, so simply decide on Mac OS X
-  // version pattern presence.
-  //
-  if (Exists) {
-    return OC_KERN_CAPABILITY_K32_U64;
-  }
-
-  return OC_KERN_CAPABILITY_K32_U32 | OC_KERN_CAPABILITY_K32_U64;
- #else
-  //
-  // For X64 mode, when the pattern is found, this can be 10.7 or 10.8+.
+  // When the pattern is found, this can be 10.7 or 10.8+.
   // 10.7 supports K32_64 and K64, while newer versions have only K64.
   //
   if (Exists) {
@@ -765,7 +746,6 @@ DetectCapabilities (
   }
 
   return OC_KERN_CAPABILITY_K32_U32 | OC_KERN_CAPABILITY_K32_U64;
- #endif
 }
 
 STATIC
@@ -849,11 +829,7 @@ InternalEfiLoadImage (
 
   if (SourceBuffer != NULL) {
     RealSize = (UINT32)SourceSize;
- #ifdef MDE_CPU_IA32
-    FilterStatus = FatFilterArchitecture32 ((UINT8 **)&SourceBuffer, &RealSize);
- #else
     FilterStatus = FatFilterArchitecture64 ((UINT8 **)&SourceBuffer, &RealSize);
- #endif
 
     IsFatSlice = !EFI_ERROR (FilterStatus) && (RealSize != SourceSize) && (RealSize >= EFI_PAGE_SIZE);
 
@@ -1057,11 +1033,7 @@ InternalEfiStartImage (
   //
   // Use target default except where we detected and saved other caps on load.
   //
- #ifdef MDE_CPU_IA32
-  Caps = OC_KERN_CAPABILITY_K32_U32 | OC_KERN_CAPABILITY_K32_U64;
- #else
   Caps = OC_KERN_CAPABILITY_K64_U64;
- #endif
 
   //
   // If we loaded the image, invoke the entry point manually.

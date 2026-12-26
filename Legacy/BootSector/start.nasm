@@ -1,7 +1,7 @@
 
 ;
 ; Parameters
-;   X64 - 64 bit target
+;   PAGE_TABLE - physical address of the prebuilt page table
 ;   LEGACY_A20 - use slow A20 Gate
 ;   CHARACTER_TO_SHOW - character to display
 ;   FORCE_TEXT_MODE - switch to 80x25 mono mode
@@ -27,30 +27,19 @@ IA32_EFER:              equ 0xC0000080
         db 0, %1, %2, 0
 %endmacro
 
-%ifdef X64
-  %assign IDT_DESC_SIZE 16
-  %macro IDT_DESC 0
+%assign IDT_DESC_SIZE 16
+%macro IDT_DESC 0
         dw 0, SYS_CODE64_SEL
         db 0, 0x8e
         dw 0
         dd 0, 0
-  %endmacro
-%else
-  %assign IDT_DESC_SIZE 8
-  %macro IDT_DESC 0
-        dw 0, SYS_CODE_SEL
-        db 0, 0x8e
-        dw 0
-  %endmacro
-%endif
+%endmacro
 
-%ifdef X64
-    section .pagezero start=0
-    times BASE_ADR_16 db 0
+        section .pagezero start=0
+        times BASE_ADR_16 db 0
 
-    %ifndef PAGE_TABLE
-        %error "PAGE_TABLE is not defined!"
-    %endif
+%ifndef PAGE_TABLE
+    %error "PAGE_TABLE is not defined!"
 %endif
 
         bits 16
@@ -60,11 +49,7 @@ IA32_EFER:              equ 0xC0000080
 global _start
 _start:
         jmp     .SkipLabel
-%ifdef X64
         db      'DUETX64   '    ; Bootloader Label
-%else
-        db      'DUETIA32  '    ; Bootloader Label
-%endif
 .SkipLabel:
         mov     ax, cs
         mov     ds, ax
@@ -99,9 +84,7 @@ _start:
         add     [gdtr + 2], ebx
         add     [idtr + 2], ebx
         add     [.JumpTo32BitProtectedMode], ebx
-%ifdef X64
         add     [.JumpToLongMode], ebx
-%endif
 
 ;
 ; Enable A20 Gate
@@ -165,10 +148,6 @@ _start:
 
 %endif
 
-%ifndef X64
-        mov     bx, LINEAR_SEL  ; Flat data descriptor
-%endif
-
 ;
 ; DISABLE INTERRUPTS - Entering Protected Mode
 ;
@@ -179,13 +158,6 @@ _start:
 ;
         lgdt [gdtr]
 
-%ifndef X64
-;
-; load IDT
-;
-        lidt [idtr]
-%endif
-
 ;
 ; Enable Protected Mode (set CR0.PE=1)
 ;
@@ -194,9 +166,6 @@ _start:
         mov     cr0, eax
 
 .JumpTo32BitProtectedMode:      equ $ + 2
-%ifndef X64
-        jmp     dword LINEAR_CODE_SEL:(BlockSignature + 2)
-%else
         jmp     dword LINEAR_CODE_SEL:.In32BitProtectedMode
 .In32BitProtectedMode:
 
@@ -268,8 +237,6 @@ _start:
 
         jmp     BlockSignature + 2
 
-%endif
-
         bits 16
 
 %ifdef LEGACY_A20
@@ -311,14 +278,10 @@ SYS_DATA_SEL:           equ $ - GDT_BASE
 SYS_CODE_SEL:           equ $ - GDT_BASE
         GDT_DESC 0x9A, 0xCF
         times GDT_DESC_SIZE db 0
-%ifdef X64
 SYS_DATA64_SEL:         equ $ - GDT_BASE
         GDT_DESC 0x92, 0xCF
 SYS_CODE64_SEL:         equ $ - GDT_BASE
         GDT_DESC 0x9A, 0xAF
-%else
-        times GDT_DESC_SIZE db 0
-%endif
         times GDT_DESC_SIZE db 0
 GDT_END:
 
@@ -327,9 +290,7 @@ GDT_END:
 idtr:
         dw IDT_END - IDT_BASE - 1
         dd IDT_BASE
-%ifdef X64
         dd 0
-%endif
 
 ;
 ;  interrupt descriptor table (IDT)

@@ -24,7 +24,7 @@
   VERSION_STRING  = 1.0
   LIBRARY_CLASS   = OcCpuLib|PEIM DXE_DRIVER DXE_RUNTIME_DRIVER UEFI_DRIVER UEFI_APPLICATION DXE_SMM_DRIVER
 
-# VALID_ARCHITECTURES = IA32 X64
+# VALID_ARCHITECTURES = X64
 
 [Packages]
   OpenCorePkg/OpenCorePkg.dec
@@ -59,11 +59,6 @@
   FrequencyDetect.c
   OcCpuLib.c
   OcCpuInternals.h
-
-[Sources.Ia32]
-  Ia32/Atomic.nasm
-  Ia32/MeasureTicks.c
-  Ia32/Microcode.nasm
 
 [Sources.X64]
   X64/Atomic.nasm

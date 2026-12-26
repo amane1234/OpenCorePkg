@@ -165,7 +165,6 @@ dhcp-range=192.168.10.0,proxy
 # REF: https://wiki.archlinux.org/title/dnsmasq#PXE_server
 dhcp-match=set:arch_x64,option:client-arch,7
 dhcp-match=set:arch_x64,option:client-arch,9
-dhcp-match=set:arch_ia32,option:client-arch,6
 
 # Specify one or more boot options per architecture
 pxe-service=tag:arch_x64,x86-64_EFI,"Open Shell",OpenShell.efi
@@ -261,8 +260,7 @@ clients, in this case we can do so.
 Though not often noted in the documentation, the majority of HTTP Boot
 implementations support loading `.iso` and `.img` files, which will be
 automatically mounted as a ramdisk. If the mounted filesystem includes
-`\EFI\BOOT\BOOTx64.efi` (or `\EFI\BOOT\BOOTIA32.efi` for 32-bit) then this
-file will be loaded from the ramdisk and started.
+`\EFI\BOOT\BOOTx64.efi` then this file will be loaded from the ramdisk and started.
 
 The MIME types corresponding to `.iso` and `.img` files are:
 

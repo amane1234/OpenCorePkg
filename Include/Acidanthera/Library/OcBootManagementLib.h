@@ -178,12 +178,6 @@ typedef enum OC_PICKER_MODE_ {
   macOS Kernel capabilities.
   Written in pairs of kernel and user capabilities.
 
-  On IA32 firmware:
-  10.4-10.5 - K32_U32 | K32_U64.
-  10.6      - K32_U32 | K32_U64.
-  10.7+     - K32_U64.
-
-  On X64 firmware:
   10.4-10.5 - K32_U32 | K32_U64.
   10.6      - K32_U32 | K32_U64 | K64_U64.
   10.7+     - K32_U64 | K64_U64.

@@ -2,10 +2,9 @@
 # Timer Library implementation for Boot Timer moudles that require timer services.
 #
 # Timer Library that uses CPU resources to provide calibrated
-#  delays on IA-32 and x64, and uses ITC on IPF. Note: Because CpuLocalApci
-#  and ITC could be programmed by OS, it cannot be used by SMM drivers
-#  and runtime drivers, ACPI timer is recommended for SMM drivers and RUNTIME
-#  drivers.
+#  delays on x64. Note: Because CpuLocalApci could be programmed by
+#  OS, it cannot be used by SMM drivers and runtime drivers, ACPI timer is
+#  recommended for SMM drivers and RUNTIME drivers.
 # Copyright (c) 2007 - 2010, Intel Corporation. All rights reserved.<BR>
 #
 #  This program and the accompanying materials
@@ -27,11 +26,8 @@
   LIBRARY_CLASS                  = TimerLib
 
 #
-#  VALID_ARCHITECTURES           = IA32 X64
+#  VALID_ARCHITECTURES           = X64
 #
-
-[Sources.Ia32]
-  X86TimerLib.c
 
 [Sources.X64]
   X86TimerLib.c

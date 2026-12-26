@@ -1,7 +1,7 @@
 ## @file
 #  An EFI/Framework Emulation Platform with UEFI HII interface supported.
 #
-#  Developer's UEFI Emulation. DUET provides an EFI/UEFI IA32/X64 environment on legacy BIOS,
+#  Developer's UEFI Emulation. DUET provides an EFI/UEFI X64 environment on legacy BIOS,
 #  to help developing and debugging native EFI/UEFI drivers.
 #
 #  Copyright (c) 2010 - 2011, Intel Corporation. All rights reserved.<BR>
@@ -22,7 +22,7 @@
   PLATFORM_VERSION               = 0.92
   DSC_SPECIFICATION              = 0x0001001C
   OUTPUT_DIRECTORY               = Build/OpenDuetPkg
-  SUPPORTED_ARCHITECTURES        = X64|IA32
+  SUPPORTED_ARCHITECTURES        = X64
   BUILD_TARGETS                  = RELEASE|DEBUG|NOOPT
   SKUID_IDENTIFIER               = DEFAULT
   FLASH_DEFINITION               = OpenCorePkg/OpenDuetPkg.fdf
@@ -40,11 +40,7 @@
   # Basic
   #
   BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
-  !if $(ARCH) == X64
-    BaseMemoryLib|MdePkg/Library/BaseMemoryLibRepStr/BaseMemoryLibRepStr.inf
-  !else
-    BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
-  !endif
+  BaseMemoryLib|MdePkg/Library/BaseMemoryLibRepStr/BaseMemoryLibRepStr.inf
   BaseOverflowLib|MdePkg/Library/BaseOverflowLib/BaseOverflowLib.inf
   CacheMaintenanceLib|MdePkg/Library/BaseCacheMaintenanceLib/BaseCacheMaintenanceLib.inf
   IoLib|MdePkg/Library/BaseIoLibIntrinsic/BaseIoLibIntrinsic.inf

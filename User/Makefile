@@ -31,9 +31,13 @@ else
 endif
 
 #
-# Primary architecture.
+# Primary architecture. Only X64 is supported.
 #
 UDK_ARCH ?= X64
+
+ifneq ($(UDK_ARCH),X64)
+$(error Unsupported UDK_ARCH $(UDK_ARCH), only X64 is supported)
+endif
 
 #
 # Primary CFLAGS.
@@ -142,7 +146,7 @@ ifeq ($(DEBUG),1)
 else
 	SHARED_CFLAGS += -O3
 	#
-	# Default strip command with overriding (e.g. i686-w64-mingw32-strip) allowed.
+	# Default strip command with overriding (e.g. x86_64-w64-mingw32-strip) allowed.
 	#
 	STRIP   ?= strip
 	STRIPFLAGS ?= -x
@@ -173,16 +177,11 @@ ifneq ($(STANDALONE),1)
 	#
 	# UDK implementations.
 	#
-	SHARED_OBJS += UefiLib.o UefiLibPrint.o CpuDeadLoop.o BaseDebugPrintErrorLevelLib.o DebugLib.o PrintLib.o PrintLibInternal.o String.o SafeString.o SwapBytes16.o SwapBytes32.o LinkedList.o HighBitSet32.o HighBitSet64.o MtrrLib.o GetPowerOfTwo32.o GetPowerOfTwo64.o Cpu.o BmpSupportLib.o SafeIntLib.o X86GetInterruptState.o PciLib.o PciExpressLib.o DevicePathUtilities.o UefiDevicePathLib.o DevicePathToText.o DevicePathFromText.o BitField.o CheckSum.o UefiSortLib.o QuickSort.o UserFile.o CommonMemoryAllocationLib.o CommonMemoryAllocationLibEx.o BaseMemoryProfileLibNull.o
-	ifeq ($(UDK_ARCH),X64)
-		SHARED_OBJS += TdProbe.o SevProbe.o
-	else
-	  SHARED_OBJS += IntelTdxNull.o AmdSevNull.o
-	endif
+	SHARED_OBJS += UefiLib.o UefiLibPrint.o CpuDeadLoop.o BaseDebugPrintErrorLevelLib.o DebugLib.o PrintLib.o PrintLibInternal.o String.o SafeString.o SwapBytes16.o SwapBytes32.o LinkedList.o HighBitSet32.o HighBitSet64.o MtrrLib.o GetPowerOfTwo32.o GetPowerOfTwo64.o Cpu.o BmpSupportLib.o SafeIntLib.o X86GetInterruptState.o PciLib.o PciExpressLib.o DevicePathUtilities.o UefiDevicePathLib.o DevicePathToText.o DevicePathFromText.o BitField.o CheckSum.o UefiSortLib.o QuickSort.o UserFile.o CommonMemoryAllocationLib.o CommonMemoryAllocationLibEx.o BaseMemoryProfileLibNull.o TdProbe.o SevProbe.o
 	#
 	# Customised/Simplified implementations at userspace level.
 	#
-	SHARED_OBJS += UserBaseMemoryLib.o UserBootServices.o UserGlobalVar.o UserMath.o UserMisc.o UserPcd.o UserUnicodeCollation.o UserOcDummy.o UserEvent.o
+	SHARED_OBJS += UserBaseMemoryLib.o UserBootServices.o UserGlobalVar.o UserMath.o UserMisc.o UserPcd.o UserUnicodeCollation.o UserOcDummy.o UserEvent.o UserBigNumWordMul64.o UserMeasureTicks.o
 	#
 	# BaseOverflowLib targets.
 	#
@@ -206,7 +205,7 @@ ifneq ($(STANDALONE),1)
 	#
 	# OcCryptoLib targets.
 	#
-    SHARED_OBJS += RsaDigitalSign.o BigNumMontgomery.o BigNumPrimitives.o BigNumWordMul64.o Sha2.o SecureMem.o Sha512AccelDummy.o Streebog.o
+    SHARED_OBJS += RsaDigitalSign.o BigNumMontgomery.o BigNumPrimitives.o Sha2.o SecureMem.o Sha512AccelDummy.o Streebog.o
 	#
 	# OcMachoLib targets.
 	#
@@ -218,7 +217,7 @@ ifneq ($(STANDALONE),1)
 	#
 	# OcCpuLib targets.
 	#
-	SHARED_OBJS += FrequencyDetect.o AppleCpuSupport.o OcCpuLib.o MeasureTicks.o
+	SHARED_OBJS += FrequencyDetect.o AppleCpuSupport.o OcCpuLib.o
 	#
 	# OcMiscLib targets.
 	#
@@ -261,11 +260,9 @@ ifneq ($(STANDALONE),1)
 				$(OC_USER)/Library/OcXmlLib:$\
 				$(OC_USER)/Library/OcStringLib:$\
 				$(OC_USER)/Library/OcCryptoLib:$\
-				$(OC_USER)/Library/OcCryptoLib/Cpu32:$\
 				$(OC_USER)/Library/OcMachoLib:$\
 				$(OC_USER)/Library/OcAppleKeysLib:$\
 				$(OC_USER)/Library/OcCpuLib:$\
-				$(OC_USER)/Library/OcCpuLib/Ia32:$\
 				$(OC_USER)/Library/OcMiscLib:$\
 				$(OC_USER)/Library/OcAppleKernelLib:$\
 				$(OC_USER)/Library/OcUnicodeCollationEngLib:$\
