@@ -102,6 +102,10 @@ PartitionInstallAppleChildHandles (
   }
 
   BlockSize = SwapBytes16 (Apm->BlockSize);
+  if (BlockSize < sizeof (*ApmEntry)) {
+    gBS->FreePool (Apm);
+    return EFI_NOT_FOUND;
+  }
 
   //
   // Allocate a buffer for an APM Entry
