@@ -24,6 +24,24 @@ Ersiter
 - Added patched ACPI tables to `SysReport`
 - Dropped support for all firmware architectures except X64, including IA32 OpenCore and OpenDuet builds (32-bit macOS kernels remain supported)
 - Changed Windows utilities to be built as 64-bit binaries
+- Fixed OpenNtfsDxe failing to list and read fragmented folders and files with attribute lists, and returning garbage for sparse, compressed, and uninitialised data
+- Fixed OpenHfsPlus reading files over 4 GB, following symlinks, and crashing on volumes without blessed file or corrupted volumes
+- Fixed infinite loop and out of bounds access when patching malformed ACPI tables
+- Fixed memory safety issues and leaks in kext injection, blocking, and prelinked kernel handling
+- Fixed Type 133 `PlatformFeature` garbage, SMC version conversion, and old table erasure in SMBIOS `Overwrite` mode
+- Fixed heap overflow and missing validation in MP3 decoding
+- Fixed grub.cfg, loader entry, and option parsing in OpenLinuxBoot
+- Fixed invalid pool free, leaks, and malformed data handling in OpenNetworkBoot
+- Fixed uncompressed option ROMs not being loaded and hang on malformed images with `ReloadOptionRoms`
+- Fixed `A` key not choosing the tenth entry and wrong entry indices after `V` in builtin picker
+- Fixed error beep on modifier key changes in builtin password prompt
+- Fixed setting default custom entry with name longer than the screen width in builtin picker
+- Fixed Apple recovery not being chosen when recovery initiator is not available
+- Fixed images started by Apple Secure Boot loader not being unloaded after they exit
+- Fixed OpenCanopy leaking screen buffer and out of bounds access with custom fonts
+- Fixed OpenCanopy absolute pointer position at the screen edge and division by zero with unsupported axes
+- Fixed device path fixing writing through NULL pointer for VirtIO disks
+- Fixed emulated NVRAM file being deleted when the new one is too large
 
 #### v1.0.8
 - Fixed macrecovery utility on Windows, thx @pzhlkj6612
