@@ -94,21 +94,21 @@ InternalFlexArrayAddItem (
   ASSERT (FlexArray != NULL);
 
   if (FlexArray->Items == NULL) {
-    FlexArray->AllocatedCount = INITIAL_NUM_ITEMS;
-    if (BaseOverflowMulUN (FlexArray->AllocatedCount, FlexArray->ItemSize, &NewSize)) {
+    if (BaseOverflowMulUN (INITIAL_NUM_ITEMS, FlexArray->ItemSize, &NewSize)) {
       return NULL;
     }
 
-    FlexArray->Count = 1;
     FlexArray->Items = AllocatePool (NewSize);
     if (FlexArray->Items == NULL) {
       return NULL;
     }
+
+    FlexArray->AllocatedCount = INITIAL_NUM_ITEMS;
+    FlexArray->Count          = 1;
   } else {
     ASSERT (FlexArray->AllocatedCount > 0);
     ASSERT (FlexArray->Count <= FlexArray->AllocatedCount);
-    ++(FlexArray->Count);
-    if (FlexArray->Count > FlexArray->AllocatedCount) {
+    if (FlexArray->Count == FlexArray->AllocatedCount) {
       if (BaseOverflowMulUN (FlexArray->AllocatedCount * FlexArray->ItemSize, 2, &NewSize)) {
         return NULL;
       }
@@ -125,6 +125,8 @@ InternalFlexArrayAddItem (
       FlexArray->Items          = TmpBuffer;
       FlexArray->AllocatedCount = FlexArray->AllocatedCount * 2;
     }
+
+    ++(FlexArray->Count);
   }
 
   Item = InternalFlexArrayItemAt (FlexArray, FlexArray->Count - 1);
@@ -176,7 +178,10 @@ OcFlexArrayInsertItem (
 
   Item = InternalFlexArrayItemAt (FlexArray, InsertIndex);
   Dest = InternalFlexArrayItemAt (FlexArray, InsertIndex + 1);
-  CopyMem (Dest, Item, (FlexArray->Count - InsertIndex) * FlexArray->ItemSize);
+  //
+  // Count already includes the new item.
+  //
+  CopyMem (Dest, Item, (FlexArray->Count - InsertIndex - 1) * FlexArray->ItemSize);
 
   ZeroMem (Item, FlexArray->ItemSize);
 

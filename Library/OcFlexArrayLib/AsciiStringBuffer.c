@@ -54,6 +54,7 @@ InternalAsciiStringBufferExtendBy (
   )
 {
   UINTN  NewSize;
+  CHAR8  *NewString;
 
   ASSERT (AppendLength != 0);
 
@@ -85,11 +86,12 @@ InternalAsciiStringBufferExtendBy (
     }
 
     if (NewSize > Buffer->BufferSize) {
-      Buffer->String = ReallocatePool (Buffer->BufferSize, NewSize, Buffer->String);
-      if (Buffer->String == NULL) {
+      NewString = ReallocatePool (Buffer->BufferSize, NewSize, Buffer->String);
+      if (NewString == NULL) {
         return EFI_OUT_OF_RESOURCES;
       }
 
+      Buffer->String     = NewString;
       Buffer->BufferSize = NewSize;
     }
   }

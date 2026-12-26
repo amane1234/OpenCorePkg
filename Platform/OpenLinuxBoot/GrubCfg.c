@@ -47,9 +47,14 @@ typedef enum GRUB_VAR_STATE_ {
 #define VAR_FLAGS_BRACE    BIT0
 #define VAR_FLAGS_NUMERIC  BIT1
 
+//
+// There is nothing to shift if the token has not started yet.
+//
 #define SHIFT_TOKEN(offset)  do {\
-  CopyMem (*Token + (offset), *Token, &Content[*Pos] - *Token); \
-  *Token += (offset); \
+  if (*Token != NULL) { \
+    CopyMem (*Token + (offset), *Token, &Content[*Pos] - *Token); \
+    *Token += (offset); \
+  } \
 } while (0)
 
 STATIC
@@ -93,14 +98,15 @@ GrubNextToken (
     if (Ch == '\n') {
       *Line += 1;
     } else if (!((Ch == '\0') || (Ch == '\t') || ((Ch >= 32) && (Ch <= 127)))) {
-      DEBUG ((DEBUG_WARN, "LNX: Invalid char 0x%x %a %u\n", Ch, GRUB_LINE, Line));
+      DEBUG ((DEBUG_WARN, "LNX: Invalid char 0x%x %a %u\n", (UINT8)Ch, GRUB_LINE, (UINT32)*Line));
       return EFI_INVALID_PARAMETER;
     }
 
     //
-    // Deal with escape char and line continuation.
+    // Deal with escape char and line continuation, neither of which is recognised
+    // in comments and single quotes.
     //
-    if (Ch == '\\') {
+    if ((Ch == '\\') && !Escaped && (GrubState != GRUB_COMMENT) && (GrubState != GRUB_SINGLE_QUOTE)) {
       Ch2 = Content[(*Pos) + 1];
 
       if ((Ch2 == '\0') || (Ch2 == '\n')) {
@@ -112,7 +118,7 @@ GrubNextToken (
           // We could handle this fine (just remove this check), but GRUB doesn't:
           // https://www.gnu.org/software/grub/manual/grub/html_node/grub_fot.html#FOOT7
           //
-          DEBUG ((DEBUG_WARN, "LNX: Illegal line continuation within variable name %a %u\n", GRUB_LINE, Line));
+          DEBUG ((DEBUG_WARN, "LNX: Illegal line continuation within variable name %a %u\n", GRUB_LINE, (UINT32)*Line));
           return EFI_INVALID_PARAMETER;
         }
 
@@ -122,43 +128,21 @@ GrubNextToken (
         Add = (Ch2 == '\n' ? 2 : 1);
         SHIFT_TOKEN (Add);
         *Pos  += Add;
-        Ch     = Content[*Pos];
-        *Line += 1;
-      } else {
+        *Line += (Ch2 == '\n' ? 1 : 0);
+        continue;
+      }
+
+      //
+      // Only these escapes in double quote, anything can be escaped otherwise.
+      //
+      if ((GrubState != GRUB_DOUBLE_QUOTE) || (Ch2 == '$') || (Ch2 == '"') || (Ch2 == '\\')) {
         //
-        // Escapes.
+        // Escaped flag applies till the char is consumed.
         //
-        switch (GrubState) {
-          //
-          // No escapes in single quote.
-          //
-          case GRUB_SINGLE_QUOTE:
-            break;
-
-          //
-          // Only these escapes in double quote.
-          //
-          case GRUB_DOUBLE_QUOTE:
-            if ((Ch2 == '$') || (Ch2 == '"')) {
-              Escaped = TRUE;
-            }
-
-            break;
-
-          //
-          // Anything can be escaped.
-          //
-          default:
-            Escaped = TRUE;
-            break;
-        }
-
-        if (Escaped) {
-          SHIFT_TOKEN (1);
-          ++(*Pos);
-          Ch      = Ch2;
-          Escaped = FALSE;
-        }
+        SHIFT_TOKEN (1);
+        ++(*Pos);
+        Ch      = Ch2;
+        Escaped = TRUE;
       }
     }
 
@@ -179,7 +163,7 @@ GrubNextToken (
 
           if (Ch == '{') {
             if ((GrubVarFlags & VAR_FLAGS_BRACE) != 0) {
-              DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, Line));
+              DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, (UINT32)*Line));
               return EFI_INVALID_PARAMETER;
             }
 
@@ -189,7 +173,7 @@ GrubNextToken (
             // Empty var name is valid.
             //
             if ((GrubVarFlags & VAR_FLAGS_BRACE) == 0) {
-              DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, Line));
+              DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, (UINT32)*Line));
               return EFI_INVALID_PARAMETER;
             }
 
@@ -202,7 +186,7 @@ GrubNextToken (
           } else if ((Ch == '_') || IS_ALPHA (Ch)) {
             VarState = GRUB_VAR_CHAR;
           } else {
-            DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, Line));
+            DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, (UINT32)*Line));
             return EFI_INVALID_PARAMETER;
           }
 
@@ -211,7 +195,7 @@ GrubNextToken (
         case GRUB_VAR_END:
           if ((GrubVarFlags & VAR_FLAGS_BRACE) != 0) {
             if (Ch != '}') {
-              DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, Line));
+              DEBUG ((DEBUG_WARN, "LNX: Illegal character in variable name %a %u\n", GRUB_LINE, (UINT32)*Line));
               return EFI_INVALID_PARAMETER;
             }
           } else {
@@ -242,9 +226,9 @@ GrubNextToken (
           if ((Ch == '\0') || (Ch == '\n') || (!Escaped && (Ch == ';'))) {
             TokenCompleted = TRUE;
             Retake         = TRUE;
-          } else if ((Ch == ' ') || (Ch == '\t')) {
+          } else if (!Escaped && ((Ch == ' ') || (Ch == '\t'))) {
             *IsIndented = TRUE;
-          } else if (Ch == '#') {
+          } else if (!Escaped && (Ch == '#')) {
             GrubState = GRUB_COMMENT;
           } else {
             *Token    = &Content[*Pos];
@@ -305,13 +289,16 @@ GrubNextToken (
 
     if (Retake) {
       Retake = FALSE;
-    } else if (Ch != '\0') {
-      ++(*Pos);
+    } else {
+      Escaped = FALSE;
+      if (Ch != '\0') {
+        ++(*Pos);
+      }
     }
   } while (Ch != '\0' && !TokenCompleted);
 
   if (!TokenCompleted && (GrubState != GRUB_LEADING_SPACE)) {
-    DEBUG ((DEBUG_WARN, "LNX: Syntax error (state=%u) %a %u\n", GrubState, GRUB_LINE, Line));
+    DEBUG ((DEBUG_WARN, "LNX: Syntax error (state=%u) %a %u\n", GrubState, GRUB_LINE, (UINT32)*Line));
     return EFI_INVALID_PARAMETER;
   }
 

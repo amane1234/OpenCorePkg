@@ -181,8 +181,8 @@ GetLoaderEntryLine (
   do {
     Ch = Content[*Pos];
 
-    if (!((Ch == '\0') || (Ch == '\t') || (Ch == '\n') || ((Ch >= 20) && (Ch < 128)))) {
-      DEBUG ((DEBUG_WARN, "LNX: Invalid char 0x%x in %s\n", Ch, FileName));
+    if (!((Ch == '\0') || (Ch == '\t') || (Ch == '\n') || ((Ch >= 32) && (Ch < 128)))) {
+      DEBUG ((DEBUG_WARN, "LNX: Invalid char 0x%x in %s\n", (UINT8)Ch, FileName));
       return EFI_INVALID_PARAMETER;
     }
 
@@ -214,6 +214,8 @@ GetLoaderEntryLine (
           //
           // No value, skip line
           //
+          *Key  = NULL;
+          State = ENTRY_LEADING_SPACE;
         } else if ((Ch == ' ') || (Ch == '\t')) {
           Content[*Pos] = '\0';
           State         = ENTRY_KEY_VALUE_SPACE;
@@ -226,6 +228,8 @@ GetLoaderEntryLine (
           //
           // No value, skip line
           //
+          *Key  = NULL;
+          State = ENTRY_LEADING_SPACE;
         } else if ((Ch == ' ') || (Ch == '\t')) {
         } else {
           *Value    = &Content[*Pos];
@@ -245,7 +249,12 @@ GetLoaderEntryLine (
 
           IsComplete = TRUE;
         } else if ((Ch == ' ') || (Ch == '\t')) {
-          LastSpace = &Content[*Pos];
+          //
+          // Remember the first one of trailing spaces.
+          //
+          if (LastSpace == NULL) {
+            LastSpace = &Content[*Pos];
+          }
         } else {
           LastSpace = NULL;
         }
@@ -362,20 +371,24 @@ EntryCopyMultipleValue (
   )
 {
   VOID  **NewItem;
+  VOID  *NewValue;
 
   if (Grub2 && (Array->Items != NULL)) {
     return EFI_SUCCESS;
   }
 
-  NewItem = OcFlexArrayAddItem (Array);
-  if (NewItem == NULL) {
+  NewValue = AllocateCopyPool (AsciiStrSize (Value), Value);
+  if (NewValue == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
 
-  *NewItem = AllocateCopyPool (AsciiStrSize (Value), Value);
-  if (*NewItem ==  NULL) {
+  NewItem = OcFlexArrayAddItem (Array);
+  if (NewItem == NULL) {
+    FreePool (NewValue);
     return EFI_OUT_OF_RESOURCES;
   }
+
+  *NewItem = NewValue;
 
   return EFI_SUCCESS;
 }
@@ -514,11 +527,22 @@ ExpandInitrds (
   }
 
   ExpandedInitrds = OcFlexArrayInit (sizeof (CHAR8 *), OcFlexArrayFreePointerItem);
+  if (ExpandedInitrds == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   for (OptionsIndex = 0; OptionsIndex < Entry->Initrds->Count; OptionsIndex++) {
     Options = OcFlexArrayItemAt (Entry->Initrds, OptionsIndex);
 
     Status = OcParseVars (*Options, &SplitInitrds, OcStringFormatAscii, TRUE);
+    if (Status == EFI_NOT_FOUND) {
+      //
+      // Expanded to nothing, e.g. empty $tuned_initrd.
+      //
+      Status = EFI_SUCCESS;
+      continue;
+    }
+
     if (EFI_ERROR (Status)) {
       break;
     }
@@ -540,8 +564,6 @@ ExpandInitrds (
     OcFlexArrayFree (&ExpandedInitrds);
     return Status;
   }
-
-  ASSERT (ExpandedInitrds->Count >= Entry->Initrds->Count);
 
   OcFlexArrayFree (&Entry->Initrds);
   Entry->Initrds = ExpandedInitrds;
@@ -768,6 +790,14 @@ HasRootOption (
     }
 
     Status = OcParseVars (OptionCopy, &ParsedVars, OcStringFormatAscii, FALSE);
+    if (Status == EFI_NOT_FOUND) {
+      //
+      // Empty options.
+      //
+      FreePool (OptionCopy);
+      continue;
+    }
+
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_WARN, "LNX: Error parsing Options[%u]=<%a> - %r\n", Index, *Option, Status));
       FreePool (OptionCopy);
@@ -776,7 +806,7 @@ HasRootOption (
 
     HasRoot = OcHasParsedVar (ParsedVars, "root", OcStringFormatAscii);
 
-    FreePool (ParsedVars);
+    OcFlexArrayFree (&ParsedVars);
     FreePool (OptionCopy);
 
     if (HasRoot) {
@@ -857,10 +887,12 @@ DoProcessLoaderEntry (
 
   Entry = InternalAllocateLoaderEntry ();
   if (Entry == NULL) {
+    FreePool (Content);
     return EFI_OUT_OF_RESOURCES;
   }
 
   Status = InternalProcessLoaderEntryFile (FileInfo->FileName, Content, Entry, mIsGrub2);
+  FreePool (Content);
   if (EFI_ERROR (Status)) {
     OcFlexArrayDiscardItem (gLoaderEntries, TRUE);
     return Status;
@@ -1236,7 +1268,6 @@ DoConvertLoaderEntriesToBootEntries (
     for (OptionsIndex = 0; OptionsIndex < Entry->Options->Count; OptionsIndex++) {
       Options       = OcFlexArrayItemAt (Entry->Options, OptionsIndex);
       OptionsLength = AsciiStrLen (*Options);
-      ASSERT (OptionsLength != 0);
       if (OptionsLength == 0) {
         continue;
       }
@@ -1348,12 +1379,17 @@ AppendVersion (
   }
 
   StringBuffer = OcAsciiStringBufferInit ();
+  if (StringBuffer == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
 
   Status = OcAsciiStringBufferSPrint (StringBuffer, "%a (%a)", Entry->Title, Entry->Version);
 
   if (!EFI_ERROR (Status)) {
     FreePool (Entry->Title);
     Entry->Title = OcAsciiStringBufferFreeContainer (&StringBuffer);
+  } else {
+    OcAsciiStringBufferFree (&StringBuffer);
   }
 
   return Status;

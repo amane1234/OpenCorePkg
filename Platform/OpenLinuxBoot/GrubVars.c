@@ -52,7 +52,11 @@ InternalSetGrubVar (
   UINTN     WereErrors;
 
   ASSERT (mGrubVars != NULL);
-  ASSERT (Key[0] != '\0');
+
+  if (Key[0] == '\0') {
+    DEBUG ((DEBUG_WARN, "LNX: Ignoring value with empty grub var name\n"));
+    return EFI_SUCCESS;
+  }
 
   for (Index = 0; Index < mGrubVars->Count; ++Index) {
     Var = OcFlexArrayItemAt (mGrubVars, Index);
@@ -160,6 +164,8 @@ InternalExpandGrubVarsForArray (
         return Status;
       }
 
+      ASSERT (Result != NULL);
+
       FreePool (*Value);
       *Value = Result;
     }
@@ -237,12 +243,10 @@ InternalExpandGrubVars (
       // be needed in some escaped cases?) cleans it up. Here, we try to combine
       // obvious doubled up spaces right away.
       //
-      if (!EFI_ERROR (Status)) {
-        if (Var->Value != NULL) {
-          VarLength = AsciiStrLen (Var->Value);
-          if ((VarLength > 0) && (Var->Value[VarLength - 1] == ' ')) {
-            --VarLength;
-          }
+      if (!EFI_ERROR (Status) && (Var->Value != NULL)) {
+        VarLength = AsciiStrLen (Var->Value);
+        if ((VarLength > 0) && (Var->Value[VarLength - 1] == ' ')) {
+          --VarLength;
         }
 
         Status = OcAsciiStringBufferAppendN (StringBuffer, Var->Value, VarLength);
@@ -265,6 +269,16 @@ InternalExpandGrubVars (
   } while (Ch != '\0' && !EFI_ERROR (Status));
 
   *Result = OcAsciiStringBufferFreeContainer (&StringBuffer);
+
+  //
+  // Buffer stays NULL when everything is expanded to empty strings.
+  //
+  if (!EFI_ERROR (Status) && (*Result == NULL)) {
+    *Result = AllocateZeroPool (sizeof (CHAR8));
+    if (*Result == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+    }
+  }
 
   if (EFI_ERROR (Status)) {
     if (*Result != NULL) {

@@ -524,6 +524,9 @@ InternalPreloadAutoOpts (
       }
 
       AutoOpts = OcFlexArrayAddItem (mPerPartuuidAutoOpts);
+      if (AutoOpts == NULL) {
+        return EFI_OUT_OF_RESOURCES;
+      }
 
       Status = StrToGuid (&Option->Unicode.Name[L_STR_LEN (L"autoopts:")], &AutoOpts->Guid);
       if (EFI_ERROR (Status)) {
