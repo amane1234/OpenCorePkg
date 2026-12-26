@@ -497,7 +497,7 @@ BmExpandLoadFile (
   }
 
   FullPath = BmExpandNetworkFileSystem (LoadFileHandle, &RamDiskHandle);
-  if (FullPath == NULL) {
+  if ((FullPath == NULL) && (RamDiskHandle != NULL)) {
     //
     // Free the memory occupied by the RAM disk if there is no BlockIo or SimpleFileSystem instance.
     //
@@ -603,6 +603,12 @@ BmExpandLoadFiles (
       Print (L"\n"); ///< Sort out cramped spacing
       DEBUG ((DEBUG_ERROR, "NETB: LoadFile returned value but URI was never validated\n"));
       FreePool (Node);
+      if (*Data != NULL) {
+        FreePool (*Data);
+        *Data     = NULL;
+        *DataSize = 0;
+      }
+
       return NULL;
     }
   }

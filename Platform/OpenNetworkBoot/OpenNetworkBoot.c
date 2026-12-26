@@ -200,6 +200,7 @@ GetNetworkBootEntries (
 
   FlexPickerEntries = OcFlexArrayInit (sizeof (OC_PICKER_ENTRY), (OC_FLEX_ARRAY_FREE_ITEM)InternalFreePickerEntry);
   if (FlexPickerEntries == NULL) {
+    FreePool (HandleBuffer);
     return EFI_OUT_OF_RESOURCES;
   }
 
@@ -335,6 +336,7 @@ EnrollCerts (
         Status = StrToGuid (&Option->Unicode.Name[OptionLen + 1], OwnerGuid);
         if (EFI_ERROR (Status)) {
           DEBUG ((DEBUG_WARN, "NETB: Cannot parse cert owner GUID from %s - %r\n", Option->Unicode.Name, Status));
+          FreePool (OwnerGuid);
           break;
         }
       }
@@ -358,6 +360,7 @@ EnrollCerts (
         CertSize = StrLen (Option->Unicode.Value);
         CertData = AllocateZeroPool (CertSize + 1);
         if (CertData == NULL) {
+          FreePool (OwnerGuid);
           Status = EFI_OUT_OF_RESOURCES;
           break;
         }

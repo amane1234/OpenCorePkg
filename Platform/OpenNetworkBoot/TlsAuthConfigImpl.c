@@ -26,6 +26,28 @@ typedef struct {
 } CERT_IS_PRESENT_CONTEXT;
 
 /**
+  Check that signature list is well formed and fits remaining data.
+
+  @param[in]    CertList            Signature list to check.
+  @param[in]    ItemDataSize        Remaining data size.
+
+  @retval   TRUE if signature list can be safely processed.
+**/
+STATIC
+BOOLEAN
+IsValidSignatureList (
+  IN CONST EFI_SIGNATURE_LIST  *CertList,
+  IN UINT32                    ItemDataSize
+  )
+{
+  return ItemDataSize >= sizeof (*CertList)
+         && CertList->SignatureListSize >= sizeof (*CertList)
+         && CertList->SignatureListSize <= ItemDataSize
+         && CertList->SignatureHeaderSize <= CertList->SignatureListSize - sizeof (*CertList)
+         && CertList->SignatureSize >= sizeof (EFI_GUID);
+}
+
+/**
   Perform action for all signatures in specified database, with
   possibility of aborting early.
 
@@ -94,7 +116,7 @@ ProcessAllCerts (
   CertList     = (EFI_SIGNATURE_LIST *)Data;
   GuidIndex    = 0;
 
-  while ((ItemDataSize > 0) && (ItemDataSize >= CertList->SignatureListSize)) {
+  while (IsValidSignatureList (CertList, ItemDataSize)) {
     if (!CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid)) {
       //
       // The signature type is not supported in current implementation.
@@ -332,7 +354,7 @@ DeleteCertsForOwner (
   ItemDataSize = (UINT32)DataSize;
   CertList     = (EFI_SIGNATURE_LIST *)OldData;
   Offset       = 0;
-  while ((ItemDataSize > 0) && (ItemDataSize >= CertList->SignatureListSize)) {
+  while (IsValidSignatureList (CertList, ItemDataSize)) {
     if (CompareGuid (&CertList->SignatureType, &gEfiCertX509Guid)) {
       //
       // Copy EFI_SIGNATURE_LIST header then calculate the signature count in this list.
@@ -386,7 +408,7 @@ DeleteCertsForOwner (
     CertList     = (EFI_SIGNATURE_LIST *)Data;
     Offset       = 0;
     ZeroMem (OldData, ItemDataSize);
-    while ((ItemDataSize > 0) && (ItemDataSize >= CertList->SignatureListSize)) {
+    while (IsValidSignatureList (CertList, ItemDataSize)) {
       CertCount = (CertList->SignatureListSize - sizeof (EFI_SIGNATURE_LIST) - CertList->SignatureHeaderSize) / CertList->SignatureSize;
       if (CertCount != 0) {
         CopyMem (OldData + Offset, (UINT8 *)(CertList), CertList->SignatureListSize);

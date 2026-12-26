@@ -27,7 +27,7 @@ SetDmgPreloadDmgFile (
   Status = CreateVirtualFileFileNameCopy (L"__HTTPBoot__.dmg", *Data, *DataSize, NULL, &DmgPreloadContext->DmgFile);
 
   if (EFI_ERROR (Status)) {
-    FreePool (Data);
+    FreePool (*Data);
   } else {
     DmgPreloadContext->DmgFileSize = *DataSize;
   }
@@ -63,6 +63,7 @@ FreeDmgPreloadContext (
 {
   if (DmgPreloadContext->ChunklistBuffer != NULL) {
     FreePool (DmgPreloadContext->ChunklistBuffer);
+    DmgPreloadContext->ChunklistBuffer = NULL;
   }
 
   DmgPreloadContext->ChunklistFileSize = 0;
@@ -232,7 +233,7 @@ HttpBootCustomRead (
         OtherDevicePath = BmExpandLoadFiles (OtherLoadFile, Data, DataSize, TRUE);
         FreePool (OtherLoadFile);
         if (OtherDevicePath == NULL) {
-          DEBUG ((DEBUG_INFO, "NETB: Failed to fetch required matching file %a\r", OtherUri));
+          DEBUG ((DEBUG_INFO, "NETB: Failed to fetch required matching file %a\n", OtherUri));
           Status = EFI_NOT_FOUND;
         } else {
           if (GotDmgFirst) {
@@ -256,6 +257,12 @@ HttpBootCustomRead (
   Print (L"\n");
 
   if (EFI_ERROR (Status)) {
+    if (*Data != NULL) {
+      FreePool (*Data);
+      *Data     = NULL;
+      *DataSize = 0;
+    }
+
     FreeDmgPreloadContext (DmgPreloadContext);
     FreePool (CustomFreeContext);
     FreePool (*DevicePath);

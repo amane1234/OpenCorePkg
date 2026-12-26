@@ -156,6 +156,7 @@ ExtractOtherUriFromUri (
 
   ParamsStart = AsciiStrStr (SearchUri, "?");
   if (  (ParamsStart != NULL)
+     && ((UINTN)(ParamsStart - SearchUri) >= FromExtLen)
      && (AsciiStrnCmp (ParamsStart - FromExtLen, FromExt, FromExtLen) == 0))
   {
     if (!OnlySearchForFromExt) {
@@ -191,8 +192,10 @@ ExtractOtherUriFromDevicePath (
   IN  BOOLEAN                   OnlySearchForFromExt
   )
 {
+  EFI_STATUS                Status;
   EFI_DEVICE_PATH_PROTOCOL  *Previous;
   CHAR8                     *Uri;
+  UINTN                     UriLen;
 
   ASSERT (DevicePath != NULL);
 
@@ -201,15 +204,28 @@ ExtractOtherUriFromDevicePath (
     return EFI_INVALID_PARAMETER;
   }
 
-  Uri = (CHAR8 *)Previous + sizeof (EFI_DEVICE_PATH_PROTOCOL);
+  //
+  // URI in the device path is not guaranteed to be null-terminated.
+  //
+  UriLen = DevicePathNodeLength (Previous) - sizeof (EFI_DEVICE_PATH_PROTOCOL);
+  Uri    = AllocateZeroPool (UriLen + 1);
+  if (Uri == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
 
-  return ExtractOtherUriFromUri (
-           Uri,
-           FromExt,
-           ToExt,
-           OtherUri,
-           OnlySearchForFromExt
-           );
+  CopyMem (Uri, (UINT8 *)Previous + sizeof (EFI_DEVICE_PATH_PROTOCOL), UriLen);
+
+  Status = ExtractOtherUriFromUri (
+             Uri,
+             FromExt,
+             ToExt,
+             OtherUri,
+             OnlySearchForFromExt
+             );
+
+  FreePool (Uri);
+
+  return Status;
 }
 
 //
@@ -269,6 +285,7 @@ HttpBootAddUri (
     UriSize     = StrSize (Uri);
     Uri         = AllocatePool (UriSize * sizeof (CHAR8));
     if (Uri == NULL) {
+      FreePool (TmpDevicePath);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -281,6 +298,10 @@ HttpBootAddUri (
   Length = sizeof (EFI_DEVICE_PATH_PROTOCOL) + UriSize;
   Node   = AllocatePool (Length);
   if (Node == NULL) {
+    if (OriginalUri != NULL) {
+      FreePool (Uri);
+    }
+
     FreePool (TmpDevicePath);
     return EFI_OUT_OF_RESOURCES;
   }
