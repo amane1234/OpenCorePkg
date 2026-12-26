@@ -127,6 +127,13 @@ PatcherInitContextFromMkext (
     return EFI_NOT_FOUND;
   }
 
+  //
+  // Plist-only kexts have no binary to patch.
+  //
+  if (Kext->BinarySize == 0) {
+    return EFI_UNSUPPORTED;
+  }
+
   return PatcherInitContextFromBuffer (Context, &Mkext->Mkext[Kext->BinaryOffset], Kext->BinarySize, Mkext->Is32Bit);
 }
 
@@ -607,6 +614,10 @@ PatcherExcludeMkextKext (
     //
     // Enumerate bundle dicts and find kext to be removed.
     //
+    KextIdentifier    = NULL;
+    BinOffset         = 0;
+    PlistBundle       = NULL;
+    PlistBundleIndex  = 0;
     PlistBundlesCount = XmlNodeChildren (MkextContext->MkextKexts);
     for (Index = 0; Index < PlistBundlesCount; Index++) {
       PlistBundle = PlistNodeCast (XmlNodeChild (MkextContext->MkextKexts, Index), PLIST_NODE_TYPE_DICT);
@@ -679,6 +690,9 @@ PatcherExcludeMkextKext (
     }
 
     BinSize = SwapBytes32 (MkextV2FileEntry->FullSize);
+    if (BinSize > MkextContext->MkextSize - BinOffset - sizeof (MKEXT_V2_FILE_ENTRY)) {
+      return EFI_INVALID_PARAMETER;
+    }
 
     DEBUG ((
       DEBUG_INFO,

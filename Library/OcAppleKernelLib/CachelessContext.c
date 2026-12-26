@@ -71,6 +71,27 @@ FreeBuiltInKext (
 }
 
 STATIC
+VOID
+FreeInjectedKext (
+  IN CACHELESS_KEXT  *CachelessKext
+  )
+{
+  if (CachelessKext->PlistData != NULL) {
+    FreePool (CachelessKext->PlistData);
+  }
+
+  if (CachelessKext->BinaryData != NULL) {
+    FreePool (CachelessKext->BinaryData);
+  }
+
+  if (CachelessKext->BinaryFileName != NULL) {
+    FreePool (CachelessKext->BinaryFileName);
+  }
+
+  FreePool (CachelessKext);
+}
+
+STATIC
 EFI_STATUS
 AddKextDependency (
   IN OUT LIST_ENTRY   *Dependencies,
@@ -184,7 +205,6 @@ ScanExtensions (
     FileInfoSize = SIZE_1KB - sizeof (CHAR16);
     Status       = File->Read (File, &FileInfoSize, FileInfo);
     if (EFI_ERROR (Status)) {
-      FileKext->Close (FileKext);
       File->SetPosition (File, 0);
       FreePool (FileInfo);
       return Status;
@@ -203,6 +223,9 @@ ScanExtensions (
         //
         Status      = FileKext->Open (FileKext, &FilePlist, L"Contents", EFI_FILE_MODE_READ, EFI_FILE_DIRECTORY);
         UseContents = !EFI_ERROR (Status);
+        if (UseContents) {
+          FilePlist->Close (FilePlist);
+        }
 
         //
         // There are some kexts that do not have an Info.plist, but do have PlugIns.
@@ -266,8 +289,9 @@ ScanExtensions (
           //
           // Search for plist properties.
           //
-          InfoPlistLibraries = NULL;
-          FieldCount         = PlistDictChildren (InfoPlistRoot);
+          InfoPlistLibraries   = NULL;
+          InfoPlistLibraries64 = NULL;
+          FieldCount           = PlistDictChildren (InfoPlistRoot);
           for (FieldIndex = 0; FieldIndex < FieldCount; ++FieldIndex) {
             TmpKeyValue = PlistKeyValue (PlistDictChild (InfoPlistRoot, FieldIndex, &InfoPlistValue));
             if (TmpKeyValue == NULL) {
@@ -444,8 +468,10 @@ ScanExtensions (
                        FileInfo->FileName,
                        UseContents ? L"Contents\\PlugIns" : L"PlugIns"
                        );
+            if (!EFI_ERROR (Status)) {
+              Status = ScanExtensions (Context, FilePlugins, TmpPath, FALSE);
+            }
 
-            Status = ScanExtensions (Context, FilePlugins, TmpPath, FALSE);
             FilePlugins->Close (FilePlugins);
             if (EFI_ERROR (Status)) {
               FileKext->Close (FileKext);
@@ -739,6 +765,7 @@ CachelessContextFree (
   PATCHED_KEXT    *PatchedKext;
   KEXT_PATCH      *KextPatch;
   BUILTIN_KEXT    *BuiltinKext;
+  DEPEND_KEXT     *DependKext;
   LIST_ENTRY      *KextLink;
   LIST_ENTRY      *PatchLink;
 
@@ -748,20 +775,15 @@ CachelessContextFree (
     KextLink      = GetFirstNode (&Context->InjectedKexts);
     CachelessKext = GET_CACHELESS_KEXT_FROM_LINK (KextLink);
     RemoveEntryList (KextLink);
+    FreeInjectedKext (CachelessKext);
+  }
 
-    if (CachelessKext->PlistData != NULL) {
-      FreePool (CachelessKext->PlistData);
-    }
-
-    if (CachelessKext->BinaryData != NULL) {
-      FreePool (CachelessKext->BinaryData);
-    }
-
-    if (CachelessKext->BinaryFileName != NULL) {
-      FreePool (CachelessKext->BinaryFileName);
-    }
-
-    FreePool (CachelessKext);
+  while (!IsListEmpty (&Context->InjectedDependencies)) {
+    KextLink   = GetFirstNode (&Context->InjectedDependencies);
+    DependKext = GET_DEPEND_KEXT_FROM_LINK (KextLink);
+    RemoveEntryList (KextLink);
+    FreePool (DependKext->Identifier);
+    FreePool (DependKext);
   }
 
   while (!IsListEmpty (&Context->PatchedKexts)) {
@@ -777,6 +799,7 @@ CachelessContextFree (
       FreePool (KextPatch);
     }
 
+    FreePool (PatchedKext->Identifier);
     FreePool (PatchedKext);
   }
 
@@ -784,20 +807,7 @@ CachelessContextFree (
     KextLink    = GetFirstNode (&Context->BuiltInKexts);
     BuiltinKext = GET_BUILTIN_KEXT_FROM_LINK (KextLink);
     RemoveEntryList (KextLink);
-
-    if (BuiltinKext->PlistPath != NULL) {
-      FreePool (BuiltinKext->PlistPath);
-    }
-
-    if (BuiltinKext->Identifier != NULL) {
-      FreePool (BuiltinKext->Identifier);
-    }
-
-    if (BuiltinKext->BinaryFileName != NULL) {
-      FreePool (BuiltinKext->BinaryFileName);
-    }
-
-    FreePool (BuiltinKext);
+    FreeBuiltInKext (BuiltinKext);
   }
 
   ZeroMem (Context, sizeof (*Context));
@@ -859,16 +869,14 @@ CachelessContextAddKext (
   //
   TmpInfoPlist = AllocateCopyPool (InfoPlistSize, InfoPlist);
   if (TmpInfoPlist == NULL) {
-    FreePool (NewKext->PlistData);
-    FreePool (NewKext);
+    FreeInjectedKext (NewKext);
     return EFI_OUT_OF_RESOURCES;
   }
 
   InfoPlistDocument = XmlDocumentParse (TmpInfoPlist, InfoPlistSize, FALSE);
   if (InfoPlistDocument == NULL) {
     FreePool (TmpInfoPlist);
-    FreePool (NewKext->PlistData);
-    FreePool (NewKext);
+    FreeInjectedKext (NewKext);
     return EFI_INVALID_PARAMETER;
   }
 
@@ -876,16 +884,16 @@ CachelessContextAddKext (
   if (InfoPlistRoot == NULL) {
     XmlDocumentFree (InfoPlistDocument);
     FreePool (TmpInfoPlist);
-    FreePool (NewKext->PlistData);
-    FreePool (NewKext);
+    FreeInjectedKext (NewKext);
     return EFI_INVALID_PARAMETER;
   }
 
   //
   // Search for plist properties.
   //
-  InfoPlistLibraries = NULL;
-  FieldCount         = PlistDictChildren (InfoPlistRoot);
+  InfoPlistLibraries   = NULL;
+  InfoPlistLibraries64 = NULL;
+  FieldCount           = PlistDictChildren (InfoPlistRoot);
   for (FieldIndex = 0; FieldIndex < FieldCount; ++FieldIndex) {
     TmpKeyValue = PlistKeyValue (PlistDictChild (InfoPlistRoot, FieldIndex, &InfoPlistValue));
     if (TmpKeyValue == NULL) {
@@ -911,8 +919,7 @@ CachelessContextAddKext (
       if (NewKext->BinaryFileName == NULL) {
         XmlDocumentFree (InfoPlistDocument);
         FreePool (TmpInfoPlist);
-        FreePool (NewKext->PlistData);
-        FreePool (NewKext);
+        FreeInjectedKext (NewKext);
         return EFI_INVALID_PARAMETER;
       }
     } else if (AsciiStrCmp (TmpKeyValue, INFO_BUNDLE_OS_BUNDLE_REQUIRED_KEY) == 0) {
@@ -931,8 +938,7 @@ CachelessContextAddKext (
         if (InfoPlistLibraries == NULL) {
           XmlDocumentFree (InfoPlistDocument);
           FreePool (TmpInfoPlist);
-          FreePool (NewKext->PlistData);
-          FreePool (NewKext);
+          FreeInjectedKext (NewKext);
           return EFI_INVALID_PARAMETER;
         }
       }
@@ -941,8 +947,7 @@ CachelessContextAddKext (
       if (InfoPlistLibraries64 == NULL) {
         XmlDocumentFree (InfoPlistDocument);
         FreePool (TmpInfoPlist);
-        FreePool (NewKext->PlistData);
-        FreePool (NewKext);
+        FreeInjectedKext (NewKext);
         return EFI_INVALID_PARAMETER;
       }
 
@@ -955,8 +960,7 @@ CachelessContextAddKext (
         if (PlistNodeCast (InfoPlistValue, PLIST_NODE_TYPE_STRING) == NULL) {
           XmlDocumentFree (InfoPlistDocument);
           FreePool (TmpInfoPlist);
-          FreePool (NewKext->PlistData);
-          FreePool (NewKext);
+          FreeInjectedKext (NewKext);
           return EFI_INVALID_PARAMETER;
         }
 
@@ -973,8 +977,7 @@ CachelessContextAddKext (
     if (EFI_ERROR (Status)) {
       XmlDocumentFree (InfoPlistDocument);
       FreePool (TmpInfoPlist);
-      FreePool (NewKext->PlistData);
-      FreePool (NewKext);
+      FreeInjectedKext (NewKext);
       return Status;
     }
   }
@@ -990,12 +993,7 @@ CachelessContextAddKext (
     if (Failed) {
       XmlDocumentFree (InfoPlistDocument);
       FreePool (TmpInfoPlist);
-      if (NewKext->BinaryFileName != NULL) {
-        FreePool (NewKext->BinaryFileName);
-      }
-
-      FreePool (NewKext->PlistData);
-      FreePool (NewKext);
+      FreeInjectedKext (NewKext);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1007,12 +1005,7 @@ CachelessContextAddKext (
     if (NewPlistData == NULL) {
       XmlDocumentFree (InfoPlistDocument);
       FreePool (TmpInfoPlist);
-      if (NewKext->BinaryFileName != NULL) {
-        FreePool (NewKext->BinaryFileName);
-      }
-
-      FreePool (NewKext->PlistData);
-      FreePool (NewKext);
+      FreeInjectedKext (NewKext);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1038,19 +1031,13 @@ CachelessContextAddKext (
     // despite 32-bit being the only supported Intel architecture.
     //
     if (!InternalParseKextBinary (&Executable, &ExecutableSize, Context->Is32Bit)) {
-      FreePool (NewKext->PlistData);
-      FreePool (NewKext);
+      FreeInjectedKext (NewKext);
       return EFI_INVALID_PARAMETER;
     }
 
     NewKext->BinaryData = AllocateCopyPool (ExecutableSize, Executable);
     if (NewKext->BinaryData == NULL) {
-      if (NewKext->BinaryFileName != NULL) {
-        FreePool (NewKext->BinaryFileName);
-      }
-
-      FreePool (NewKext->PlistData);
-      FreePool (NewKext);
+      FreeInjectedKext (NewKext);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1169,6 +1156,7 @@ CachelessContextOverlayExtensionsDir (
     //
     do {
       if (FileNameIndex == MAX_UINT32) {
+        VirtualDirFree (ExtensionsDirOverlay);
         return EFI_DEVICE_ERROR;
       }
 
@@ -1300,7 +1288,6 @@ CachelessContextPerformInject (
           ContentsMacOsEntrySize = SIZE_OF_EFI_FILE_INFO + L_STR_SIZE (L"MacOS");
           ContentsMacOs          = AllocateZeroPool (ContentsMacOsEntrySize);
           if (ContentsMacOs == NULL) {
-            FreePool (ContentsInfo);
             VirtualDirFree (VirtualFileHandle);
             return EFI_OUT_OF_RESOURCES;
           }
@@ -1309,7 +1296,7 @@ CachelessContextPerformInject (
           CopyMem (ContentsMacOs->FileName, L"MacOS", L_STR_SIZE (L"MacOS"));
           ContentsMacOs->Attribute = EFI_FILE_READ_ONLY | EFI_FILE_DIRECTORY;
           if (BaseOverflowAddU64 (SIZE_OF_EFI_FILE_INFO, StrSize (Kext->BinaryFileName), &ContentsMacOs->FileSize)) {
-            FreePool (ContentsInfo);
+            FreePool (ContentsMacOs);
             VirtualDirFree (VirtualFileHandle);
             return EFI_INVALID_PARAMETER;
           }

@@ -1190,6 +1190,9 @@ PrelinkedInjectKext (
           ExecutablePath,
           KextOffset
           ));
+        InternalFreePrelinkedKext (PrelinkedKext);
+        XmlDocumentFree (InfoPlistDocument);
+        FreePool (TmpInfoPlist);
         return Status;
       }
     } else {

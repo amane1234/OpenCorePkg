@@ -271,24 +271,22 @@ InternalDropCachedMkextKext (
   //
   // Try to get cached kext.
   //
-  MkextKext = NULL;
-  KextLink  = GetFirstNode (&Context->CachedKexts);
+  KextLink = GetFirstNode (&Context->CachedKexts);
   while (!IsNull (&Context->CachedKexts, KextLink)) {
     MkextKext = GET_MKEXT_KEXT_FROM_LINK (KextLink);
 
     if (AsciiStrCmp (Identifier, MkextKext->Identifier) == 0) {
+      //
+      // Remove from cache linked list if found.
+      //
+      RemoveEntryList (&MkextKext->Link);
+      FreePool (MkextKext->Identifier);
+      FreePool (MkextKext);
+      DEBUG ((DEBUG_VERBOSE, "OCAK: Removed %a from mkext cache\n", Identifier));
       break;
     }
 
     KextLink = GetNextNode (&Context->CachedKexts, KextLink);
-  }
-
-  //
-  // Remove from cache linked list if found.
-  //
-  if (MkextKext != NULL) {
-    RemoveEntryList (&MkextKext->Link);
-    DEBUG ((DEBUG_VERBOSE, "OCAK: Removed %a from mkext cache\n", Identifier));
   }
 }
 
@@ -393,11 +391,12 @@ InternalGetMkextV1KextOffsets (
       }
     }
 
-    IsKextMatch = KextIdentifier != NULL && AsciiStrCmp (KextIdentifier, Identifier) == 0;
+    IsKextMatch = KextIdentifier != NULL && AsciiStrCmp (KextIdentifier, Identifier) == 0
+                  && BinOffset > 0 && BinSize > 0;
     XmlDocumentFree (PlistXml);
     FreePool (PlistBuffer);
 
-    if (IsKextMatch && (BinOffset > 0) && (BinSize > 0)) {
+    if (IsKextMatch) {
       break;
     }
   }
@@ -1167,6 +1166,8 @@ MkextContextInit (
     if (  BaseOverflowAddU32 (PlistOffset, PlistFullSize, &Tmp)
        || (Tmp != MkextSize))
     {
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
       return EFI_INVALID_PARAMETER;
     }
 
@@ -1414,15 +1415,16 @@ MkextInjectKext (
   // Mkext v1.
   //
   if (Context->MkextVersion == MKEXT_VERSION_V1) {
-    XmlDocumentFree (PlistXml);
-    FreePool (PlistBuffer);
-
     if (Context->NumKexts >= Context->NumMaxKexts) {
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
       return EFI_BUFFER_TOO_SMALL;
     }
 
     InfoPlistSizeAligned = MKEXT_ALIGN (InfoPlistSize);
     if (InfoPlistSizeAligned < InfoPlistSize) {
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
       return EFI_INVALID_PARAMETER;
     }
 
@@ -1431,12 +1433,24 @@ MkextInjectKext (
     //
     PlistOffset = Context->MkextSize;
     if (BaseOverflowAddU32 (PlistOffset, InfoPlistSizeAligned, &MkextNewSize)) {
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
       return EFI_INVALID_PARAMETER;
     }
 
     if (MkextNewSize > Context->MkextAllocSize) {
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
       return EFI_BUFFER_TOO_SMALL;
     }
+
+    //
+    // Unused reserved slots may contain garbage, make sure plist-only kexts have no binary.
+    //
+    ZeroMem (
+      &Context->MkextHeader->V1.Kexts[Context->NumKexts],
+      sizeof (Context->MkextHeader->V1.Kexts[Context->NumKexts])
+      );
 
     //
     // Executable, if present, will be placed right after plist.
@@ -1446,6 +1460,8 @@ MkextInjectKext (
 
       BinOffset = MkextNewSize;
       if (!InternalParseKextBinary (&Executable, &ExecutableSize, Context->Is32Bit)) {
+        XmlDocumentFree (PlistXml);
+        FreePool (PlistBuffer);
         return EFI_INVALID_PARAMETER;
       }
 
@@ -1453,10 +1469,14 @@ MkextInjectKext (
       if (  (ExecutableSizeAligned < ExecutableSize)
          || BaseOverflowAddU32 (BinOffset, ExecutableSizeAligned, &MkextNewSize))
       {
+        XmlDocumentFree (PlistXml);
+        FreePool (PlistBuffer);
         return EFI_INVALID_PARAMETER;
       }
 
       if (MkextNewSize > Context->MkextAllocSize) {
+        XmlDocumentFree (PlistXml);
+        FreePool (PlistBuffer);
         return EFI_BUFFER_TOO_SMALL;
       }
 
@@ -1535,10 +1555,16 @@ MkextInjectKext (
     // Strip down Info.plist for appending to primary plist.
     //
     PlistExported = XmlDocumentExport (PlistXml, &PlistExportedSize, 2, FALSE);
-    XmlDocumentFree (PlistXml);
-    FreePool (PlistBuffer);
+    if (PlistExported == NULL) {
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
+      return EFI_OUT_OF_RESOURCES;
+    }
 
     if (XmlNodeAppend (Context->MkextKexts, "dict", NULL, PlistExported) == NULL) {
+      FreePool (PlistExported);
+      XmlDocumentFree (PlistXml);
+      FreePool (PlistBuffer);
       return EFI_OUT_OF_RESOURCES;
     }
 
@@ -1563,9 +1589,12 @@ MkextInjectKext (
   }
 
   //
-  // Add kext to cache.
+  // Add kext to cache. Identifier belongs to the plist, so free the latter afterwards.
   //
-  InsertCachedMkextKext (Context, Identifier, BinOffset, ExecutableSize);
+  InsertCachedMkextKext (Context, Identifier, BinOffset, Executable != NULL ? ExecutableSize : 0);
+
+  XmlDocumentFree (PlistXml);
+  FreePool (PlistBuffer);
 
   return EFI_SUCCESS;
 }
@@ -1674,6 +1703,10 @@ MkextInjectPatchComplete (
                        Context->MkextInfoDocument,
                        Context->MkextInfoOffset
                        );
+    if (MkextPlistSize == 0) {
+      return EFI_BUFFER_TOO_SMALL;
+    }
+
     Context->MkextSize = Context->MkextInfoOffset + MkextPlistSize;
 
     //
