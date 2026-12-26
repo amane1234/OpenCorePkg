@@ -608,7 +608,7 @@ fsw_status_t fsw_dnode_lookup_path(struct fsw_dnode *dno,
             
             // make sure we operate on a directory
             if (dno->type != FSW_DNODE_TYPE_DIR) {
-                return FSW_UNSUPPORTED;
+                status = FSW_UNSUPPORTED;
                 goto errorexit;
             }
             
@@ -766,6 +766,8 @@ fsw_status_t fsw_dnode_resolve(struct fsw_dnode *dno, struct fsw_dnode **target_
     fsw_status_t    status;
     struct fsw_string target_name;
     struct fsw_dnode *target_dno;
+    struct fsw_volume *vol = dno->vol;
+    fsw_u32         link_count = 0;
     
     fsw_dnode_retain(dno);
     
@@ -777,8 +779,17 @@ fsw_status_t fsw_dnode_resolve(struct fsw_dnode *dno, struct fsw_dnode **target_
         if (dno->type != FSW_DNODE_TYPE_SYMLINK) {
             // found a non-symlink target, return it
             *target_dno_out = dno;
+            vol->symlink_count -= link_count;
             return FSW_SUCCESS;
         }
+        // Symlinks may point at each other. As resolving a link may require resolving
+        // other links in its path, the counter is common for the whole volume.
+        if (vol->symlink_count >= FSW_SYMLINK_MAX) {
+            status = FSW_NOT_FOUND;
+            goto errorexit;
+        }
+        vol->symlink_count++;
+        link_count++;
         if (dno->parent == NULL) {    // safety measure, cannot happen in theory
             status = FSW_NOT_FOUND;
             goto errorexit;
@@ -801,6 +812,7 @@ fsw_status_t fsw_dnode_resolve(struct fsw_dnode *dno, struct fsw_dnode **target_
     }
     
 errorexit:
+    vol->symlink_count -= link_count;
     fsw_dnode_release(dno);
     return status;
 }
@@ -863,8 +875,9 @@ fsw_status_t fsw_shandle_read(struct fsw_shandle *shand, fsw_u32 *buffer_size_in
     struct fsw_dnode *dno = shand->dnode;
     struct fsw_volume *vol = dno->vol;
     fsw_u8          *buffer, *block_buffer;
-    fsw_u32         buflen, copylen, pos;
-    fsw_u32         log_bno, pos_in_extent, phys_bno, pos_in_physblock;
+    fsw_u32         buflen, copylen;
+    fsw_u64         pos, pos_in_extent, extent_left;
+    fsw_u32         log_bno, phys_bno, pos_in_physblock;
     fsw_u32         cache_level;
     
     if (shand->pos >= dno->size) {   // already at EOF
@@ -875,7 +888,7 @@ fsw_status_t fsw_shandle_read(struct fsw_shandle *shand, fsw_u32 *buffer_size_in
     // initialize vars
     buffer = buffer_in;
     buflen = *buffer_size_inout;
-    pos = (fsw_u32)shand->pos;
+    pos = shand->pos;
     cache_level = (dno->type != FSW_DNODE_TYPE_FILE) ? 1 : 0;
     // restrict read to file size
     if (buflen > dno->size - pos)
@@ -883,7 +896,7 @@ fsw_status_t fsw_shandle_read(struct fsw_shandle *shand, fsw_u32 *buffer_size_in
     
     while (buflen > 0) {
         // get extent for the current logical block
-        log_bno = pos / vol->log_blocksize;
+        log_bno = (fsw_u32)DivU64x32(pos, vol->log_blocksize, NULL);
         if (shand->extent.type == FSW_EXTENT_TYPE_INVALID ||
             log_bno < shand->extent.log_start ||
             log_bno >= shand->extent.log_start + shand->extent.log_count) {
@@ -900,13 +913,13 @@ fsw_status_t fsw_shandle_read(struct fsw_shandle *shand, fsw_u32 *buffer_size_in
             }
         }
         
-        pos_in_extent = pos - shand->extent.log_start * vol->log_blocksize;
+        pos_in_extent = pos - (fsw_u64)shand->extent.log_start * vol->log_blocksize;
         
         // dispatch by extent type
         if (shand->extent.type == FSW_EXTENT_TYPE_PHYSBLOCK) {
             // convert to physical block number and offset
-            phys_bno = shand->extent.phys_start + pos_in_extent / vol->phys_blocksize;
-            pos_in_physblock = pos_in_extent & (vol->phys_blocksize - 1);
+            phys_bno = shand->extent.phys_start + (fsw_u32)DivU64x32(pos_in_extent, vol->phys_blocksize, NULL);
+            pos_in_physblock = (fsw_u32)pos_in_extent & (vol->phys_blocksize - 1);
             copylen = vol->phys_blocksize - pos_in_physblock;
             if (copylen > buflen)
                 copylen = buflen;
@@ -921,15 +934,13 @@ fsw_status_t fsw_shandle_read(struct fsw_shandle *shand, fsw_u32 *buffer_size_in
             fsw_block_release(vol, phys_bno, block_buffer);
             
         } else if (shand->extent.type == FSW_EXTENT_TYPE_BUFFER) {
-            copylen = shand->extent.log_count * vol->log_blocksize - pos_in_extent;
-            if (copylen > buflen)
-                copylen = buflen;
+            extent_left = (fsw_u64)shand->extent.log_count * vol->log_blocksize - pos_in_extent;
+            copylen = (extent_left > buflen) ? buflen : (fsw_u32)extent_left;
             fsw_memcpy(buffer, (fsw_u8 *)shand->extent.buffer + pos_in_extent, copylen);
             
         } else {   // _SPARSE or _INVALID
-            copylen = shand->extent.log_count * vol->log_blocksize - pos_in_extent;
-            if (copylen > buflen)
-                copylen = buflen;
+            extent_left = (fsw_u64)shand->extent.log_count * vol->log_blocksize - pos_in_extent;
+            copylen = (extent_left > buflen) ? buflen : (fsw_u32)extent_left;
             fsw_memzero(buffer, copylen);
             
         }
@@ -968,7 +979,15 @@ fsw_status_t fsw_dnode_get_path(struct fsw_volume *vol, struct fsw_dnode *dno, s
 
     while (status == FSW_SUCCESS && !fsw_dnode_is_root(dno)) {
         // dnode should be filled!
-        fsw_dnode_fill(dno);
+        status = fsw_dnode_fill(dno);
+        if (status)
+            goto done;
+
+        // only root has no parent
+        if (dno->parent == NULL || array_len >= FSW_PATH_MAX) {
+            status = FSW_VOLUME_CORRUPTED;
+            goto done;
+        }
 
         // Extend array capacity if needed
         if (array_len == array_capacity) {
@@ -1046,6 +1065,7 @@ fsw_status_t fsw_get_bless_info(struct fsw_volume *vol, int type, struct fsw_str
     }
 
     status = fsw_dnode_get_path(vol, dnode, out_path);
+    fsw_dnode_release(dnode);
     return status;
 }
 

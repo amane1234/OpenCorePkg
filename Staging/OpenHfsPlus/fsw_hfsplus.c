@@ -379,6 +379,29 @@ fsw_hfsplus_itoa(fsw_u32 num, char** dest, int* len);
 static fsw_status_t
 fsw_hfsplus_sconcat(const char *const s1, int len1, const char *const s2, int len2, char **dest);
 
+/**
+ * Allocate a buffer for a B-Tree node. The buffer is larger than the node to let
+ * the last (possibly truncated) record be safely accessed as a catalog record.
+ */
+static fsw_status_t
+fsw_hfsplus_btnode_alloc(struct fsw_hfsplus_dnode *bt /* in */, BTNodeDescriptor **btnode /* out */);
+
+/**
+ * Read a B-Tree node and check that all its records are located within the node.
+ * @param bt B-Tree file
+ * @param node node number
+ * @param btnode buffer allocated with fsw_hfsplus_btnode_alloc()
+ */
+static fsw_status_t
+fsw_hfsplus_btnode_read(struct fsw_hfsplus_dnode *bt /* in */, fsw_u32 node /* in */,
+                        BTNodeDescriptor *btnode /* out */);
+
+/**
+ * Get name length of the on-disk catalog key ensuring that it fits the key.
+ */
+static fsw_u16
+fsw_hfsplus_cat_key_name_len(HFSPlusCatalogKey *tk /* in */);
+
 // ---------------------------------------------------------------------
 
 
@@ -429,6 +452,10 @@ fsw_hfsplus_btf_setup(struct fsw_hfsplus_volume *v,
     (*btp)->bt_root = fsw_u32_be_swap(hdr_rec.rootNode);
     (*btp)->bt_ndsz = fsw_u16_be_swap(hdr_rec.nodeSize);
 
+    // node size must be a power of 2 from 512 to 32768
+    if ((*btp)->bt_ndsz < kHFSBlockSize || ((*btp)->bt_ndsz & ((*btp)->bt_ndsz - 1)) != 0)
+        return FSW_VOLUME_CORRUPTED;
+
     return FSW_SUCCESS;
 }
 
@@ -461,6 +488,8 @@ fsw_hfsplus_vol_mount(struct fsw_hfsplus_volume *v)
 
     // use block size specified by vol. header
     bs = fsw_u32_be_swap(v->vh->blockSize);
+    if (bs < kHFSBlockSize || (bs & (bs - 1)) != 0)
+        return FSW_VOLUME_CORRUPTED;
     fsw_set_blocksize(v, bs, bs);
 
     // set up extents overflow B-Tree file (fragments 9 and later of any file);
@@ -488,13 +517,15 @@ fsw_hfsplus_vol_mount(struct fsw_hfsplus_volume *v)
     // Get volume label from kHFSRootFolderID thread record
     // Not-readed volume label is not fatal error,
     // we can proceed without it leaving label empty
-    status = fsw_alloc(v->catf->bt_ndsz, &btnode);
+    status = fsw_hfsplus_btnode_alloc(v->catf, &btnode);
     if (!status) {
         status = fsw_hfsplus_dnid2thread(v, kHFSRootFolderID, btnode, &thread);
         if (status)
             goto label_read_fail;
 
         label.len = fsw_u16_be_swap(thread->nodeName.length);
+        if (label.len > kHFSPlusMaxFileNameChars)
+            goto label_read_fail;
         label.size = sizeof(fsw_u16) * label.len;
         label.data = thread->nodeName.unicode;
         label.type = FSW_STRING_TYPE_UTF16_BE;
@@ -532,8 +563,8 @@ fsw_hfsplus_vol_stat(struct fsw_hfsplus_volume *v, struct fsw_volume_stat *s)
 {
     fsw_u32 bs = fsw_u32_be_swap(v->vh->blockSize);
 
-    s->total_bytes = bs * fsw_u32_be_swap(v->vh->totalBlocks);
-    s->free_bytes = bs * fsw_u32_be_swap(v->vh->freeBlocks);
+    s->total_bytes = (fsw_u64)bs * fsw_u32_be_swap(v->vh->totalBlocks);
+    s->free_bytes = (fsw_u64)bs * fsw_u32_be_swap(v->vh->freeBlocks);
 
     return FSW_SUCCESS;
 }
@@ -549,7 +580,7 @@ fsw_hfsplus_dno_fill(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d)
     BTNodeDescriptor            *btnode;
 
     // pre-allocate bt-node buffer for use by search function:
-    status = fsw_alloc(v->catf->bt_ndsz, &btnode);
+    status = fsw_hfsplus_btnode_alloc(v->catf, &btnode);
     if (status) {
         return status;
     }
@@ -564,6 +595,9 @@ fsw_hfsplus_dno_fill(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d)
                                    (HFSPlusBTKey *)&sk,
                                    fsw_hfsplus_cat_cmp,
                                    btnode, &rec_num);
+    if (status) {
+       goto done;
+    }
 
     tk = (HFSPlusCatalogKey *) fsw_hfsplus_btnode_get_rec(btnode, v->catf->bt_ndsz, rec_num);
     rec = (HFSPlusCatalogRecord *) fsw_hfsplus_bt_rec_skip_key((HFSPlusBTKey *)tk);
@@ -574,6 +608,9 @@ fsw_hfsplus_dno_fill(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d)
     }
 
     fsw_hfsplus_dnode_complete(rec, parent, d);
+
+    // parent is retained by its child now
+    fsw_dnode_release(&parent->g);
 
 done:
     fsw_free(btnode);
@@ -608,6 +645,60 @@ fsw_hfsplus_dno_stat(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d,
     return FSW_SUCCESS;
 }
 
+static fsw_status_t
+fsw_hfsplus_btnode_alloc(struct fsw_hfsplus_dnode *bt, BTNodeDescriptor **btnode)
+{
+    return fsw_alloc_zero((int)(bt->bt_ndsz + sizeof(HFSPlusCatalogKey) + sizeof(HFSPlusCatalogRecord)),
+                          (void **)btnode);
+}
+
+static fsw_status_t
+fsw_hfsplus_btnode_read(struct fsw_hfsplus_dnode *bt, fsw_u32 node, BTNodeDescriptor *btnode)
+{
+    fsw_status_t status;
+    fsw_u32      num_records, table_start, offset, i;
+    HFSPlusBTKey *tk;
+
+    status = fsw_hfsplus_read(bt, (fsw_u64)node * bt->bt_ndsz, bt->bt_ndsz, btnode);
+    if (status)
+        return status;
+
+    // record offsets are stored at the end of the node, with one more offset for free space
+    num_records = fsw_u16_be_swap(btnode->numRecords);
+    if ((num_records + 1) * sizeof(fsw_u16) > bt->bt_ndsz - sizeof(BTNodeDescriptor))
+        return FSW_VOLUME_CORRUPTED;
+    table_start = bt->bt_ndsz - (num_records + 1) * sizeof(fsw_u16);
+
+    for (i = 0; i < num_records; i++) {
+        tk = fsw_hfsplus_btnode_get_rec(btnode, bt->bt_ndsz, i);
+        offset = (fsw_u32)((fsw_u8 *)tk - (fsw_u8 *)btnode);
+        if (offset < sizeof(BTNodeDescriptor) || offset + sizeof(tk->keyLength) > table_start)
+            return FSW_VOLUME_CORRUPTED;
+
+        // only leaf and index nodes have keys
+        if ((btnode->kind == kBTLeafNode || btnode->kind == kBTIndexNode)
+            && offset + sizeof(tk->keyLength) + fsw_u16_be_swap(tk->keyLength) > table_start)
+            return FSW_VOLUME_CORRUPTED;
+    }
+
+    return FSW_SUCCESS;
+}
+
+static fsw_u16
+fsw_hfsplus_cat_key_name_len(HFSPlusCatalogKey *tk)
+{
+    fsw_u32 key_len, name_len;
+
+    key_len  = fsw_u16_be_swap(tk->keyLength);
+    name_len = fsw_u16_be_swap(tk->nodeName.length);
+
+    if (key_len < sizeof(tk->parentID) + sizeof(tk->nodeName.length))
+        return 0;
+
+    key_len = (key_len - sizeof(tk->parentID) - sizeof(tk->nodeName.length)) / sizeof(fsw_u16);
+    return (fsw_u16)(name_len < key_len ? name_len : key_len);
+}
+
 static HFSPlusBTKey *
 fsw_hfsplus_btnode_get_rec(BTNodeDescriptor* btnode, fsw_u16 size, fsw_u32 rnum)
 {
@@ -637,7 +728,7 @@ fsw_hfsplus_bt_search(struct fsw_hfsplus_dnode *bt,
                       fsw_u32 *rec_num)
 {
     fsw_u32      node;
-    fsw_u16      rec, lo, hi;
+    int          rec, lo, hi, depth;
     HFSPlusBTKey *tk;    // trial key
     int          cmp;
     fsw_status_t status;
@@ -645,12 +736,16 @@ fsw_hfsplus_bt_search(struct fsw_hfsplus_dnode *bt,
     // start searching from the B-Tree root node:
     node = bt->bt_root;
 
-    for (;;) {
+    // corrupted index nodes may refer to each other, so limit the depth
+    for (depth = 0; depth < kBTMaxTreeDepth; depth++) {
         // load data for current node into caller-provided buffer 'btnode'
-        status = fsw_hfsplus_read(bt, (fsw_u64)node * bt->bt_ndsz,
-                                  bt->bt_ndsz, btnode);
+        status = fsw_hfsplus_btnode_read(bt, node, btnode);
         if (status)
             return status;
+
+        // there is nothing to compare with in an empty node
+        if (btnode->numRecords == 0)
+            return FSW_NOT_FOUND;
 
         // sanity check: record 0 located immediately after node descriptor
         if ((fsw_u8 *)btnode + sizeof(BTNodeDescriptor) !=
@@ -659,7 +754,7 @@ fsw_hfsplus_bt_search(struct fsw_hfsplus_dnode *bt,
 
         // search records within current node
         lo = 0;
-        hi = fsw_u16_be_swap(btnode->numRecords) - 1;
+        hi = (int)fsw_u16_be_swap(btnode->numRecords) - 1;
         while (lo <= hi) {
              // access record data, then compare to search key 'sk'
              rec = (lo + hi) >> 1;
@@ -685,6 +780,10 @@ fsw_hfsplus_bt_search(struct fsw_hfsplus_dnode *bt,
         //       record with the largest 'tk' for which (tk <= sk)
 
         if (btnode->kind != kBTIndexNode)
+            break;
+
+        // search key 'sk' precedes every record in the tree
+        if (hi < 0)
             break;
 
         // on an index node, so descend to child
@@ -755,7 +854,7 @@ fsw_hfsplus_cat_cmp(HFSPlusBTKey *tk, HFSPlusBTKey *sk)
         return ret;
 
     // unicode string pointers and lengths:
-    t_len = fsw_u16_be_swap(tk->catKey.nodeName.length);
+    t_len = fsw_hfsplus_cat_key_name_len(&tk->catKey);
     t_str = tk->catKey.nodeName.unicode;
     s_len = sk->catKey.nodeName.length;
     s_str = sk->catKey.nodeName.unicode;
@@ -823,7 +922,7 @@ fsw_hfsplus_get_ext_overflow(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dn
     int                 i;
     fsw_status_t        status;
 
-    status = fsw_alloc(v->extf->bt_ndsz, &btnode);
+    status = fsw_hfsplus_btnode_alloc(v->extf, &btnode);
     if (status)
         return status;
 
@@ -915,7 +1014,13 @@ fsw_hfsplus_fswstr2unistr(HFSUniStr255* t, struct fsw_string* src)
     struct fsw_string ws;
 
     status = fsw_strdup_coerce(&ws, FSW_STRING_TYPE_UTF16, src);
-    if (status == FSW_SUCCESS) {
+    if (status)
+        return status;
+
+    if (fsw_strlen(&ws) > kHFSPlusMaxFileNameChars) {
+        // such file cannot exist
+        status = FSW_NOT_FOUND;
+    } else {
         t->length = (fsw_u16) fsw_strlen(&ws);
         if (t->length > 0) {
             fsw_memcpy(t->unicode, fsw_strdata(&ws), fsw_strsize(&ws));
@@ -977,8 +1082,7 @@ fsw_hfsplus_btree_get_rec(struct fsw_hfsplus_dnode *bt,
             return status;
         }
 
-        status = fsw_hfsplus_read(bt, (fsw_u64) btnode_next * bt->bt_ndsz,
-                                  bt->bt_ndsz, btnode);
+        status = fsw_hfsplus_btnode_read(bt, btnode_next, btnode);
         *rec_num = 0;
         if (status) {
             return status;
@@ -1008,6 +1112,10 @@ fsw_hfsplus_dnode_complete(HFSPlusCatalogRecord *rec,
                        struct fsw_hfsplus_dnode *parent,
                        struct fsw_hfsplus_dnode *d_out)
 {
+    // existing dnode is returned for already opened files, it has everything filled
+    // and holds its parent
+    if (d_out->g.complete)
+        return;
 
     // figure out type of child dnode:
     switch (fsw_u16_be_swap(rec->recordType)) {
@@ -1109,7 +1217,7 @@ fsw_hfsplus_dir_get(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d,
     FSW_MSG_DEBUG((FSW_MSGSTR("\n")));
 
     // pre-allocate bt-node buffer for use by search function:
-    status = fsw_alloc(v->catf->bt_ndsz, &btnode);
+    status = fsw_hfsplus_btnode_alloc(v->catf, &btnode);
     if (status) {
         return status;
     }
@@ -1147,7 +1255,7 @@ fsw_hfsplus_dir_read(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d,
     FSW_MSG_DEBUG((FSW_MSGSTR("FswHfsPlus: dir_read.1: parent=%ld, sh->pos=%ld\n"), d->g.dnode_id, sh->pos));
 
     // pre-allocate bt-node buffer for use by search function:
-    status = fsw_alloc(v->catf->bt_ndsz, &btnode);
+    status = fsw_hfsplus_btnode_alloc(v->catf, &btnode);
     if (status) {
         return status;
     }
@@ -1180,7 +1288,7 @@ fsw_hfsplus_dir_read(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d,
 
     // Fill child name
     name.type = FSW_STRING_TYPE_UTF16;
-    name.len = fsw_u16_be_swap(tk->nodeName.length);
+    name.len = fsw_hfsplus_cat_key_name_len(tk);
     name.size = name.len * 2;
     status = fsw_alloc(name.size, &name.data);
     if (status) {
@@ -1207,7 +1315,7 @@ fsw_hfsplus_itoa(fsw_u32 num, char** dest, int* len)
 {
     fsw_status_t status;
     int i, j;
-    int num_copy;
+    fsw_u32 num_copy;
     char c;
 
     (*len) = 0;
@@ -1282,6 +1390,7 @@ fsw_hfsplus_readlink(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d,
         }
 
         status = fsw_hfsplus_sconcat(hlink_prefix, hlink_prefix_len, buf, buf_len, (char**) &lnk_tgt->data);
+        fsw_free(buf);
         if (status) {
             return status;
         }
@@ -1289,7 +1398,6 @@ fsw_hfsplus_readlink(struct fsw_hfsplus_volume *v, struct fsw_hfsplus_dnode *d,
         lnk_tgt->type = FSW_STRING_TYPE_ISO88591;
         lnk_tgt->size = (hlink_prefix_len + buf_len) * sizeof(char);
         lnk_tgt->len = hlink_prefix_len + buf_len;
-        fsw_free(buf);
 
         FSW_MSG_DEBUG((FSW_MSGSTR("FswHfsPlus: readlink: inode no: %d\n"), d->g.dnode_id));
         return FSW_SUCCESS;
@@ -1336,6 +1444,9 @@ fsw_hfsplus_thread2dnode(struct fsw_hfsplus_volume *v, HFSPlusCatalogThread *thr
     sk.parentID = fsw_u32_be_swap(thread->parentID);
 
     name.len = fsw_u16_be_swap(thread->nodeName.length);
+    if (name.len > kHFSPlusMaxFileNameChars) {
+        return FSW_VOLUME_CORRUPTED;
+    }
     name.size = sizeof(fsw_u16) * name.len;
     name.data = thread->nodeName.unicode;
     name.type = FSW_STRING_TYPE_UTF16_BE;
@@ -1387,12 +1498,12 @@ fsw_hfsplus_dnid2dnode(struct fsw_hfsplus_volume *v, fsw_u32 dnid, struct fsw_hf
     BTNodeDescriptor *btnode_thread, *btnode_dnode;
     HFSPlusCatalogThread *thread;
 
-    status = fsw_alloc(v->catf->bt_ndsz, &btnode_thread);
+    status = fsw_hfsplus_btnode_alloc(v->catf, &btnode_thread);
     if (status) {
         return status;
     }
 
-    status = fsw_alloc(v->catf->bt_ndsz, &btnode_dnode);
+    status = fsw_hfsplus_btnode_alloc(v->catf, &btnode_dnode);
     if (status) {
         goto free_btnode_thread;
     }

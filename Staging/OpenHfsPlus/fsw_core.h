@@ -47,6 +47,9 @@
 /** Maximum size for a path, specifically symlink target paths. */
 #define FSW_PATH_MAX (4096)
 
+/** Maximum number of nested or chained symbolic links to follow. */
+#define FSW_SYMLINK_MAX (32)
+
 /** Helper macro for token concatenation. */
 #define FSW_CONCAT3(a,b,c) a##b##c
 /** Expands to the name of a fstype dispatch table (fsw_fstype_table) for a named file system type. */
@@ -234,6 +237,7 @@ struct fsw_volume {
     struct fsw_host_table *host_table;      //!< Dispatch table for host-specific functions
     struct fsw_fstype_table *fstype_table;  //!< Dispatch table for file system specific functions
     int         host_string_type;   //!< String type used by the host environment
+    fsw_u32     symlink_count;      //!< Number of symbolic links being resolved at the moment
 };
 
 /**

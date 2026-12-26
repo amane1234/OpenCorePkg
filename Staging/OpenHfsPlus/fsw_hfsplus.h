@@ -66,6 +66,7 @@
 #define kBTLeafNode               -1 // B-Tree leaf node type
 #define kBTIndexNode               0 // B-Tree index node type
 #define kBTHeaderNode              1 // B-Tree header node type
+#define kBTMaxTreeDepth           16 // Max. depth of a B-Tree
 
 // file/folder name unicode string type
 typedef struct {

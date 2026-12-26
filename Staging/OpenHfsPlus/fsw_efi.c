@@ -281,6 +281,14 @@ EFI_STATUS EFIAPI fsw_efi_DriverBinding_Start(IN EFI_DRIVER_BINDING_PROTOCOL  *T
     
     // allocate volume structure
     Volume = AllocateZeroPool(sizeof(FSW_VOLUME_DATA));
+    if (Volume == NULL) {
+        BS->CloseProtocol(ControllerHandle,
+                          &gEfiDiskIoProtocolGuid,
+                          This->DriverBindingHandle,
+                          ControllerHandle);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
     Volume->Signature       = FSW_VOLUME_DATA_SIGNATURE;
     Volume->Handle          = ControllerHandle;
     Volume->DiskIo          = DiskIo;
@@ -461,7 +469,7 @@ EFI_STATUS fsw_efi_map_status(fsw_status_t fsw_status, FSW_VOLUME_DATA *Volume)
         case FSW_SUCCESS:
             return EFI_SUCCESS;
         case FSW_OUT_OF_MEMORY:
-            return EFI_VOLUME_CORRUPTED;
+            return EFI_OUT_OF_RESOURCES;
         case FSW_IO_ERROR:
             return Volume->LastIOStatus;
         case FSW_UNSUPPORTED:
@@ -680,6 +688,8 @@ EFI_STATUS fsw_efi_dnode_to_FileHandle(IN struct fsw_dnode *dno,
     
     // allocate file structure
     File = AllocateZeroPool(sizeof(FSW_FILE_DATA));
+    if (File == NULL)
+        return EFI_OUT_OF_RESOURCES;
     File->Signature = FSW_FILE_DATA_SIGNATURE;
     if (dno->type == FSW_DNODE_TYPE_FILE)
         File->Type = FSW_EFI_FILE_TYPE_FILE;
@@ -726,7 +736,8 @@ EFI_STATUS fsw_efi_file_read(IN FSW_FILE_DATA *File,
     Print(L"fsw_efi_file_read %d bytes\n", *BufferSize);
 #endif
     
-    buffer_size = (fsw_u32) *BufferSize;
+    // FSW cannot read more than 4 GB at once
+    buffer_size = (*BufferSize > MAX_UINT32) ? MAX_UINT32 : (fsw_u32) *BufferSize;
     Status = fsw_efi_map_status(fsw_shandle_read(&File->shand, &buffer_size, Buffer),
                                 (FSW_VOLUME_DATA *)File->shand.dnode->vol->host_data);
     *BufferSize = buffer_size;
@@ -824,11 +835,14 @@ EFI_STATUS fsw_efi_dir_read(IN FSW_FILE_DATA *File,
     EFI_STATUS          Status;
     FSW_VOLUME_DATA     *Volume = (FSW_VOLUME_DATA *)File->shand.dnode->vol->host_data;
     struct fsw_dnode    *dno;
+    fsw_u64             saved_pos;
     
 #if DEBUG_LEVEL
     Print(L"fsw_efi_dir_read...\n");
 #endif
     
+    saved_pos = File->shand.pos;
+
     // read the next entry
     Status = fsw_efi_map_status(fsw_dnode_dir_read(&File->shand, &dno),
                                 Volume);
@@ -846,6 +860,9 @@ EFI_STATUS fsw_efi_dir_read(IN FSW_FILE_DATA *File,
     // get info into buffer
     Status = fsw_efi_dnode_fill_FileInfo(Volume, dno, BufferSize, Buffer);
     fsw_dnode_release(dno);
+    // let the caller retry the same entry with a larger buffer
+    if (Status == EFI_BUFFER_TOO_SMALL)
+        File->shand.pos = saved_pos;
     return Status;
 }
 
@@ -903,6 +920,8 @@ EFI_STATUS fsw_efi_bless_info(IN FSW_VOLUME_DATA *Volume,
 
     devicePathProtocol = FileDevicePath(Volume->Handle, PathChars);
     FreePool(PathChars);
+    if (devicePathProtocol == NULL)
+        return EFI_OUT_OF_RESOURCES;
 
     RequiredSize = GetDevicePathSize(devicePathProtocol);
     if (*BufferSize < RequiredSize)
@@ -1061,8 +1080,6 @@ EFI_STATUS fsw_efi_dnode_fill_FileInfo(IN FSW_VOLUME_DATA *Volume,
     // check buffer size
     RequiredSize = SIZE_OF_EFI_FILE_INFO + fsw_efi_strsize(&dno->name);
     if (*BufferSize < RequiredSize) {
-        // TODO: wind back the directory in this case
-        
 #if DEBUG_LEVEL
         Print(L"...BUFFER TOO SMALL\n");
 #endif
@@ -1077,19 +1094,14 @@ EFI_STATUS fsw_efi_dnode_fill_FileInfo(IN FSW_VOLUME_DATA *Volume,
     // copy name before symlink resolving
     fsw_efi_strcpy(FileInfo->FileName, &dno->name);
 
-    // resolve symlink if needed
+    // Resolve symlink if needed. In case of a broken symlink describe the link itself,
+    // as otherwise it is not possible to read the rest of the directory.
+    // Original dnode still belongs to the caller, its target has to be released here.
     Status = fsw_efi_map_status (fsw_dnode_resolve (dno, &target_dno), Volume);
-    if (EFI_ERROR (Status))
-        return Status;
-
-    // make sure the dnode has complete info
-    Status = fsw_efi_map_status(fsw_dnode_fill(dno), Volume);
-    if (EFI_ERROR(Status)) {
-        fsw_dnode_release (target_dno);
-        return Status;
+    if (EFI_ERROR (Status)) {
+        target_dno = dno;
+        fsw_dnode_retain (target_dno);
     }
-
-    fsw_dnode_release(dno);
     dno = target_dno;
 
     FileInfo->Size = RequiredSize;
@@ -1097,7 +1109,6 @@ EFI_STATUS fsw_efi_dnode_fill_FileInfo(IN FSW_VOLUME_DATA *Volume,
     FileInfo->Attribute         = 0;
     if (dno->type == FSW_DNODE_TYPE_DIR)
         FileInfo->Attribute    |= EFI_FILE_DIRECTORY;
-    fsw_efi_strcpy(FileInfo->FileName, &dno->name);
     
     // get the missing info from the fs driver
     ZeroMem(&sb, sizeof(struct fsw_dnode_stat));
@@ -1105,6 +1116,7 @@ EFI_STATUS fsw_efi_dnode_fill_FileInfo(IN FSW_VOLUME_DATA *Volume,
     sb.store_attr_posix = fsw_efi_store_attr_posix;
     sb.host_data = FileInfo;
     Status = fsw_efi_map_status(fsw_dnode_stat(dno, &sb), Volume);
+    fsw_dnode_release(dno);
     if (EFI_ERROR(Status))
         return Status;
     FileInfo->PhysicalSize      = sb.used_bytes;
