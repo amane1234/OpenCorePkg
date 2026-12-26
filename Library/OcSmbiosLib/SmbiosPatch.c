@@ -495,11 +495,29 @@ PatchProcessorInformation (
     }
 
     //
-    // Create cache tables.
+    // Create cache tables. Cache handles are not present prior to SMBIOS 2.1.
     //
-    PatchCacheInformation (Table, Data, &CacheIndex, Original.Standard.Type4->L1CacheHandle, &HandleL1Cache);
-    PatchCacheInformation (Table, Data, &CacheIndex, Original.Standard.Type4->L2CacheHandle, &HandleL2Cache);
-    PatchCacheInformation (Table, Data, &CacheIndex, Original.Standard.Type4->L3CacheHandle, &HandleL3Cache);
+    PatchCacheInformation (
+      Table,
+      Data,
+      &CacheIndex,
+      SMBIOS_ACCESSIBLE (Original, Standard.Type4->L1CacheHandle) ? Original.Standard.Type4->L1CacheHandle : 0xFFFF,
+      &HandleL1Cache
+      );
+    PatchCacheInformation (
+      Table,
+      Data,
+      &CacheIndex,
+      SMBIOS_ACCESSIBLE (Original, Standard.Type4->L2CacheHandle) ? Original.Standard.Type4->L2CacheHandle : 0xFFFF,
+      &HandleL2Cache
+      );
+    PatchCacheInformation (
+      Table,
+      Data,
+      &CacheIndex,
+      SMBIOS_ACCESSIBLE (Original, Standard.Type4->L3CacheHandle) ? Original.Standard.Type4->L3CacheHandle : 0xFFFF,
+      &HandleL3Cache
+      );
 
     MinLength   = sizeof (*Original.Standard.Type4);
     StringIndex = 0;
@@ -2130,6 +2148,7 @@ OcSmbiosCreate (
       // We want to exclude any non-system memory tables, such as system ROM flash areas.
       //
       if (  (MemoryArray.Raw == NULL)
+         || !SMBIOS_ACCESSIBLE (MemoryArray, Standard.Type16->Use)
          || (MemoryArray.Standard.Type16->Use != MemoryArrayUseSystemMemory))
       {
         continue;
@@ -2154,6 +2173,7 @@ OcSmbiosCreate (
         MemoryArrayAddress = SmbiosGetOriginalStructure (SMBIOS_TYPE_MEMORY_ARRAY_MAPPED_ADDRESS, MemoryArrayMappedNo + 1);
 
         if (  (MemoryArrayAddress.Raw == NULL)
+           || !SMBIOS_ACCESSIBLE (MemoryArrayAddress, Standard.Type19->MemoryArrayHandle)
            || (MemoryArrayAddress.Standard.Type19->MemoryArrayHandle != MemoryArray.Standard.Type16->Hdr.Handle))
         {
           continue;
@@ -2178,6 +2198,7 @@ OcSmbiosCreate (
         MemoryDeviceInfo = SmbiosGetOriginalStructure (SMBIOS_TYPE_MEMORY_DEVICE, MemoryDeviceNo + 1);
 
         if (  (MemoryDeviceInfo.Raw == NULL)
+           || !SMBIOS_ACCESSIBLE (MemoryDeviceInfo, Standard.Type17->MemoryArrayHandle)
            || (MemoryDeviceInfo.Standard.Type17->MemoryArrayHandle != MemoryArray.Standard.Type16->Hdr.Handle))
         {
           continue;
