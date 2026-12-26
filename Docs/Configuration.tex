@@ -3946,7 +3946,7 @@ the default boot entry choice will remain changed until the next manual reconfig
 \item
   \texttt{RememberLastEntry}\\
   \textbf{Type}: \texttt{plist\ boolean}\\
-  \textbf{Failsafe}: \texttt{false}\\
+  \textbf{Failsafe}: \texttt{true}\\
   \textbf{Description}: Make the last operating system started from the picker the default
   boot option.
 
@@ -3963,8 +3963,9 @@ the default boot entry choice will remain changed until the next manual reconfig
   \end{itemize}
 
   \emph{Note}: This option requires \texttt{ShowPicker}, and works regardless of the
-  \texttt{AllowSetDefault} value. Do not enable it when the default boot option
-  must not be changed by anyone with access to the picker.
+  \texttt{AllowSetDefault} value. Set it to \texttt{false} when the default boot option
+  must not be changed by anyone with access to the picker or when it should only be
+  changed explicitly.
 
 \item
   \texttt{ShowPicker}\\

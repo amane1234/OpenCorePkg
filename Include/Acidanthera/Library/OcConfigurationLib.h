@@ -350,7 +350,7 @@ OC_DECLARE (OC_MISC_BLESS_ARRAY)
   _(BOOLEAN                     , HibernateSkipsPicker        ,     , FALSE                               , ())                   \
   _(BOOLEAN                     , HideAuxiliary               ,     , FALSE                               , ())                   \
   _(BOOLEAN                     , PollAppleHotKeys            ,     , FALSE                               , ())                   \
-  _(BOOLEAN                     , RememberLastEntry           ,     , FALSE                               , ())                   \
+  _(BOOLEAN                     , RememberLastEntry           ,     , TRUE                                , ())                   \
   _(BOOLEAN                     , ShowPicker                  ,     , FALSE                               , ())
 OC_DECLARE (OC_MISC_BOOT)
 

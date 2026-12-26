@@ -22,7 +22,7 @@ Ersiter
 - Fixed hibernate wake accepting a key or signature of the wrong size and an unverified `boot-image` rewrite
 - Added `AppleOnly` ACPI quirk (enabled by default) to expose ACPI changes to Apple booter only and to return to firmware tables when it fails
 - Added patched ACPI tables to `SysReport`
-- Added `RememberLastEntry` option to make the last operating system started from the picker the default one
+- Added `RememberLastEntry` option (enabled by default) to make the last operating system started from the picker the default one
 - Dropped support for all firmware architectures except X64, including IA32 OpenCore and OpenDuet builds (32-bit macOS kernels remain supported)
 - Changed Windows utilities to be built as 64-bit binaries
 - Fixed OpenNtfsDxe failing to list and read fragmented folders and files with attribute lists, and returning garbage for sparse, compressed, and uninitialised data
