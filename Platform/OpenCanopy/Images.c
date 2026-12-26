@@ -118,6 +118,7 @@ GuiIcnsToImageIcon (
           : ((Image->Width != MatchWidth * Scale) || (Image->Height != MatchHeight * Scale)))
         {
           FreePool (Image->Buffer);
+          Image->Buffer = NULL;
           DEBUG ((
             DEBUG_INFO,
             "OCUI: Expected %dx%d, actual %dx%d, allow less: %d\n",
@@ -166,6 +167,7 @@ GuiIcnsToImageIcon (
 
         if (DecodedBytes != ImageSize) {
           FreePool (Image->Buffer);
+          Image->Buffer = NULL;
           return EFI_UNSUPPORTED;
         }
 

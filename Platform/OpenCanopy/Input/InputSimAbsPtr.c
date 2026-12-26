@@ -194,24 +194,41 @@ InternalUpdateContextAbsolute (
     return;
   }
 
+  //
+  // Equal minimum and maximum values mean that the axis is not supported.
+  //
+  if (  (Context->AbsPointer->Mode->AbsoluteMaxX <= Context->AbsPointer->Mode->AbsoluteMinX)
+     || (Context->AbsPointer->Mode->AbsoluteMaxY <= Context->AbsPointer->Mode->AbsoluteMinY))
+  {
+    return;
+  }
+
   Status = Context->AbsPointer->GetState (Context->AbsPointer, &PointerState);
   if (EFI_ERROR (Status)) {
     return;
   }
 
-  NewX         = PointerState.CurrentX - Context->AbsPointer->Mode->AbsoluteMinX;
-  NewX        *= Context->MaxXPlus1;
-  NewPos.Pos.X = (UINT32)DivU64x32 (
-                           NewX,
-                           (UINT32)(Context->AbsPointer->Mode->AbsoluteMaxX - Context->AbsPointer->Mode->AbsoluteMinX)
-                           );
+  NewX  = PointerState.CurrentX - Context->AbsPointer->Mode->AbsoluteMinX;
+  NewX *= Context->MaxXPlus1;
+  NewX  = DivU64x64Remainder (
+            NewX,
+            Context->AbsPointer->Mode->AbsoluteMaxX - Context->AbsPointer->Mode->AbsoluteMinX,
+            NULL
+            );
 
-  NewY         = PointerState.CurrentY - Context->AbsPointer->Mode->AbsoluteMinY;
-  NewY        *= Context->MaxYPlus1;
-  NewPos.Pos.Y = (UINT32)DivU64x32 (
-                           NewY,
-                           (UINT32)(Context->AbsPointer->Mode->AbsoluteMaxY - Context->AbsPointer->Mode->AbsoluteMinY)
-                           );
+  NewY  = PointerState.CurrentY - Context->AbsPointer->Mode->AbsoluteMinY;
+  NewY *= Context->MaxYPlus1;
+  NewY  = DivU64x64Remainder (
+            NewY,
+            Context->AbsPointer->Mode->AbsoluteMaxY - Context->AbsPointer->Mode->AbsoluteMinY,
+            NULL
+            );
+
+  //
+  // Maximum values are inclusive, ensure that the position stays on screen.
+  //
+  NewPos.Pos.X = (UINT32)MIN (NewX, Context->MaxXPlus1 - 1);
+  NewPos.Pos.Y = (UINT32)MIN (NewY, Context->MaxYPlus1 - 1);
 
   Context->CurPos.Uint64 = NewPos.Uint64;
   //
@@ -321,9 +338,11 @@ GuiPointerSetPosition (
 
   ApplePosition.Horizontal = (INT32)Position->Pos.X;
   ApplePosition.Vertical   = (INT32)Position->Pos.Y;
-  Context->AppleEvent->SetCursorPosition (
-                         &ApplePosition
-                         );
+  if (Context->AppleEvent != NULL) {
+    Context->AppleEvent->SetCursorPosition (
+                           &ApplePosition
+                           );
+  }
 
   //
   // Return the current pointer position.
@@ -426,9 +445,10 @@ GuiPointerDestruct (
   )
 {
   ASSERT (Context != NULL);
-  ASSERT (Context->AppleEvent != NULL);
 
-  Context->AppleEvent->UnregisterHandler (Context->AppleEventHandle);
+  if (Context->AppleEvent != NULL) {
+    Context->AppleEvent->UnregisterHandler (Context->AppleEventHandle);
+  }
 
   if (Context->AbsPollEvent != NULL) {
     EventLibCancelEvent (Context->AbsPollEvent);

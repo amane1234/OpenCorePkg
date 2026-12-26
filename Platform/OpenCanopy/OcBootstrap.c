@@ -133,6 +133,7 @@ OcShowMenuByOc (
              (UINT8)BootContext->BootEntryCount
              );
   if (EFI_ERROR (Status)) {
+    BootPickerViewDeinitialize (&mDrawContext, &mGuiContext);
     OcShowMenuByOcLeave ();
     return Status;
   }
@@ -145,6 +146,7 @@ OcShowMenuByOc (
                (UINT8)Index
                );
     if (EFI_ERROR (Status)) {
+      BootPickerViewDeinitialize (&mDrawContext, &mGuiContext);
       OcShowMenuByOcLeave ();
       return Status;
     }

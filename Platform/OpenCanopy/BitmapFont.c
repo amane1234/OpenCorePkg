@@ -39,9 +39,10 @@ BmfGetChar (
     Left = 0;
     //
     // As duplicates are not allowed, Right can be ceiled with Char.
+    // Right is exclusive to avoid wrapping around for the first character.
     //
-    Right = MIN (Context->NumChars, Char) - 1;
-    while (Left <= Right) {
+    Right = MIN (Context->NumChars, (UINTN)Char + 1);
+    while (Left < Right) {
       //
       // This cannot wrap around due to the file size limitation.
       //
@@ -51,7 +52,7 @@ BmfGetChar (
       } else if (Chars[Median].id < Char) {
         Left = Median + 1;
       } else {
-        Right = Median - 1;
+        Right = Median;
       }
     }
 
@@ -92,10 +93,11 @@ BmfGetKerningPair (
 
   //
   // Binary Search for the first character as the list is sorted.
+  // Right is exclusive to avoid wrapping around for the first pair.
   //
   Left  = 0;
-  Right = Context->NumKerningPairs - 1;
-  while (Left <= Right) {
+  Right = Context->NumKerningPairs;
+  while (Left < Right) {
     //
     // This cannot wrap around due to the file size limitation.
     //
@@ -136,7 +138,7 @@ BmfGetKerningPair (
     } else if (Pairs[Median].first < Char1) {
       Left = Median + 1;
     } else {
-      Right = Median - 1;
+      Right = Median;
     }
   }
 
@@ -559,7 +561,7 @@ BmfGetTextInfo (
 
   InfoPairs[Index - 1] = NULL;
 
-  if (Width > MAX_UINT16) {
+  if ((Width <= 0) || (Width > MAX_UINT16)) {
     DEBUG ((DEBUG_WARN, "BMF: Width exceeds bounds\n"));
     FreePool (TextInfo);
     return NULL;
@@ -626,6 +628,9 @@ GuiGetLabel (
   INT32   InitialCharX;
   INT32   InitialWidthOffset;
   INT32   OffsetY;
+  INT32   SourceX;
+  INT32   TargetX;
+  INT32   GlyphWidth;
 
   ASSERT (LabelImage != NULL);
   ASSERT (Context    != NULL);
@@ -659,22 +664,48 @@ GuiGetLabel (
   for (Index = 0; Index < StringLen; ++Index) {
     OffsetY = TextInfo->Chars[Index]->yoffset + TextInfo->OffsetY;
     if (OffsetY < 0) {
-      OffsetY = 0;
       DEBUG ((
         DEBUG_INFO,
         "BMF: Char %d y-offset off-screen by %d pixels\n",
         TextInfo->Chars[Index]->id,
         -OffsetY
         ));
+      OffsetY = 0;
     }
 
     ASSERT (TextInfo->Chars[Index]->yoffset + TextInfo->OffsetY >= 0);
+
+    //
+    // Clip the glyph to both the font image and the label, as neither is
+    // guaranteed to fully contain it for malformed or unusual fonts.
+    //
+    SourceX    = (INT32)TextInfo->Chars[Index]->x + InitialCharX;
+    TargetX    = TargetCharX + TextInfo->Chars[Index]->xoffset + InitialCharX;
+    GlyphWidth = (INT32)TextInfo->Chars[Index]->width + InitialWidthOffset;
+
+    if (SourceX < 0) {
+      GlyphWidth += SourceX;
+      TargetX    -= SourceX;
+      SourceX     = 0;
+    }
+
+    if (TargetX < 0) {
+      GlyphWidth += TargetX;
+      SourceX    -= TargetX;
+      TargetX     = 0;
+    }
+
+    GlyphWidth = MIN (GlyphWidth, (INT32)Context->FontImage.Width - SourceX);
+    GlyphWidth = MIN (GlyphWidth, (INT32)TextInfo->Width - TargetX);
 
     for (
          RowIndex = 0,
          SourceRowOffset = TextInfo->Chars[Index]->y * Context->FontImage.Width,
          TargetRowOffset = OffsetY * TextInfo->Width;
-         RowIndex < TextInfo->Chars[Index]->height;
+         (GlyphWidth > 0)
+      && (RowIndex < TextInfo->Chars[Index]->height)
+      && ((UINT32)TextInfo->Chars[Index]->y + RowIndex < Context->FontImage.Height)
+      && ((UINT32)OffsetY + RowIndex < TextInfo->Height);
          ++RowIndex,
          SourceRowOffset += Context->FontImage.Width,
          TargetRowOffset += TextInfo->Width
@@ -682,17 +713,17 @@ GuiGetLabel (
     {
       if (Inverted) {
         BlendMem (
-          &Buffer[TargetRowOffset + TargetCharX + TextInfo->Chars[Index]->xoffset + InitialCharX],
-          &Context->FontImage.Buffer[SourceRowOffset + TextInfo->Chars[Index]->x + InitialCharX],
+          &Buffer[TargetRowOffset + TargetX],
+          &Context->FontImage.Buffer[SourceRowOffset + SourceX],
           &mBlack,
-          (TextInfo->Chars[Index]->width + InitialWidthOffset)
+          GlyphWidth
           );
       } else {
         BlendMem (
-          &Buffer[TargetRowOffset + TargetCharX + TextInfo->Chars[Index]->xoffset + InitialCharX],
-          &Context->FontImage.Buffer[SourceRowOffset + TextInfo->Chars[Index]->x + InitialCharX],
+          &Buffer[TargetRowOffset + TargetX],
+          &Context->FontImage.Buffer[SourceRowOffset + SourceX],
           &mWhite,
-          (TextInfo->Chars[Index]->width + InitialWidthOffset)
+          GlyphWidth
           );
       }
     }

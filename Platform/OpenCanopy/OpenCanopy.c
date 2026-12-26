@@ -937,6 +937,11 @@ GuiLibDestruct (
     GuiKeyDestruct (mKeyContext);
     mKeyContext = NULL;
   }
+
+  if (mScreenBuffer != NULL) {
+    FreePool (mScreenBuffer);
+    mScreenBuffer = NULL;
+  }
 }
 
 VOID

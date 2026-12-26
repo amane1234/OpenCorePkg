@@ -464,13 +464,16 @@ InternalBootPickerKeyEvent (
             && ((UINTN)KeyEvent->OcKeyCode < mBootPicker.Hdr.Obj.NumChildren)
                )
   {
-    InternalBootPickerChangeEntry (
-      Picker,
-      DrawContext,
-      BaseX,
-      BaseY,
-      (UINT32)KeyEvent->OcKeyCode
-      );
+    if (mBootPicker.SelectedIndex != (UINT32)KeyEvent->OcKeyCode) {
+      InternalBootPickerChangeEntry (
+        Picker,
+        DrawContext,
+        BaseX,
+        BaseY,
+        (UINT32)KeyEvent->OcKeyCode
+        );
+    }
+
     SelectedEntry                      = InternalGetVolumeEntry (mBootPicker.SelectedIndex);
     SelectedEntry->Context->SetDefault = (KeyEvent->OcModifiers & OC_MODIFIERS_SET_DEFAULT) != 0;
     GuiContext->ReadyToBoot            = TRUE;
@@ -1492,6 +1495,7 @@ BootPickerEntriesSet (
                  GuiContext->Scale,
                  GuiContext->LightBackground
                  );
+      FreePool (IconFileData);
     }
   } else {
     Status = EFI_UNSUPPORTED;
@@ -1590,6 +1594,7 @@ BootPickerEntriesSet (
 
     if (!Result) {
       DEBUG ((DEBUG_WARN, "OCUI: label failed\n"));
+      FreePool (VolumeEntry);
       return EFI_UNSUPPORTED;
     }
   }
@@ -2070,19 +2075,26 @@ BootPickerViewInitialize (
     DestLen = AsciiStrLen (GuiContext->PickerContext->TitleSuffix);
     UString = AsciiStrCopyToUnicode (GuiContext->PickerContext->TitleSuffix, DestLen);
 
-    Result = GuiGetLabel (
-               &mVersionLabelImage,
-               &GuiContext->FontContext,
-               UString,
-               DestLen,
-               GuiContext->LightBackground
-               );
+    if (UString != NULL) {
+      Result = GuiGetLabel (
+                 &mVersionLabelImage,
+                 &GuiContext->FontContext,
+                 UString,
+                 DestLen,
+                 GuiContext->LightBackground
+                 );
 
-    FreePool (UString);
+      FreePool (UString);
+    } else {
+      Result = FALSE;
+    }
 
     if (!Result) {
+      //
+      // Version label is not critical, proceed without it.
+      //
       DEBUG ((DEBUG_WARN, "OCUI: version label failed\n"));
-      return Result;
+      ZeroMem (&mVersionLabelImage, sizeof (mVersionLabelImage));
     }
 
     mBootPickerVersionLabel.Obj.Width   = mVersionLabelImage.Width;
@@ -2193,11 +2205,14 @@ BootPickerViewDeinitialize (
   }
 
   for (Index = 0; Index < mBootPicker.Hdr.Obj.NumChildren; ++Index) {
-    InternalBootPickerEntryDestruct (InternalGetVolumeEntry (Index));
+    if (mBootPicker.Hdr.Obj.Children[Index] != NULL) {
+      InternalBootPickerEntryDestruct (InternalGetVolumeEntry (Index));
+    }
   }
 
   if (mBootPicker.Hdr.Obj.Children != NULL) {
     FreePool (mBootPicker.Hdr.Obj.Children);
+    mBootPicker.Hdr.Obj.Children = NULL;
   }
 
   mBootPicker.Hdr.Obj.NumChildren = 0;

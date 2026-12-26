@@ -106,7 +106,7 @@ InternalContextDestruct (
   }
 
   InternalSafeFreePool (Context->Background.Buffer);
-  InternalSafeFreePool (Context->FontContext.FontImage.Buffer);
+  GuiFontDestruct (&Context->FontContext);
 
   /*
   InternalSafeFreePool (Context->Poof[0].Buffer);
@@ -302,9 +302,10 @@ InternalGetFlavourIcon (
   ASSERT (EntryIcon != NULL);
   ASSERT (CustomIcon != NULL);
 
-  if ((FlavourNameLen == 0) ||
-      (OcAsciiStrniCmp (FlavourName, OC_FLAVOUR_AUTO, FlavourNameLen) == 0)
-      )
+  if (  (FlavourNameLen == 0)
+     || (FlavourNameLen >= OC_MAX_CONTENT_FLAVOUR_SIZE)
+     || (  (FlavourNameLen == L_STR_LEN (OC_FLAVOUR_AUTO))
+        && (OcAsciiStrniCmp (FlavourName, OC_FLAVOUR_AUTO, FlavourNameLen) == 0)))
   {
     return EFI_UNSUPPORTED;
   }
@@ -313,7 +314,9 @@ InternalGetFlavourIcon (
   // Look in preloaded icons
   //
   for (Index = ICON_NUM_SYS; Index < ICON_NUM_TOTAL; ++Index) {
-    if (OcAsciiStrniCmp (FlavourName, mIconNames[Index], FlavourNameLen) == 0) {
+    if (  (AsciiStrLen (mIconNames[Index]) == FlavourNameLen)
+       && (OcAsciiStrniCmp (FlavourName, mIconNames[Index], FlavourNameLen) == 0))
+    {
       if (GuiContext->Icons[Index][IconTypeIndex].Buffer != NULL) {
         CopyMem (EntryIcon, &GuiContext->Icons[Index][IconTypeIndex], sizeof (*EntryIcon));
         *CustomIcon = FALSE;
@@ -644,6 +647,8 @@ InternalContextConstruct (
       Result = FALSE;
     }
   } else {
+    InternalSafeFreePool (FontImage);
+    InternalSafeFreePool (FontData);
     Result = FALSE;
   }
 
