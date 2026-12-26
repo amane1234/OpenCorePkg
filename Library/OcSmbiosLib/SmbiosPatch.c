@@ -1274,6 +1274,7 @@ CreateOrPatchApplePlatformFeature (
 {
   APPLE_SMBIOS_STRUCTURE_POINTER  Original;
   UINT8                           MinLength;
+  UINT64                          PlatformFeature;
 
   if (HasAppleSMBIOS) {
     Original = SmbiosGetOriginalStructure (APPLE_SMBIOS_TYPE_PLATFORM_FEATURE, 1);
@@ -1294,7 +1295,20 @@ CreateOrPatchApplePlatformFeature (
     return;
   }
 
-  SMBIOS_OVERRIDE_V (Table, Type133->PlatformFeature, Original, Data->PlatformFeature, NULL);
+  //
+  // Configured value is 32-bit unlike the table field.
+  //
+  if (Data->PlatformFeature != NULL) {
+    PlatformFeature = *Data->PlatformFeature;
+  }
+
+  SMBIOS_OVERRIDE_V (
+    Table,
+    Type133->PlatformFeature,
+    Original,
+    Data->PlatformFeature != NULL ? &PlatformFeature : NULL,
+    NULL
+    );
 
   SmbiosFinaliseStruct (Table);
 }
