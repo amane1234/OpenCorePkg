@@ -471,7 +471,8 @@ EFI_STATUS fsw_efi_map_status(fsw_status_t fsw_status, FSW_VOLUME_DATA *Volume)
         case FSW_OUT_OF_MEMORY:
             return EFI_OUT_OF_RESOURCES;
         case FSW_IO_ERROR:
-            return Volume->LastIOStatus;
+            // FSW_IO_ERROR is also returned for short reads, where the last operation succeeded
+            return EFI_ERROR(Volume->LastIOStatus) ? Volume->LastIOStatus : EFI_DEVICE_ERROR;
         case FSW_UNSUPPORTED:
             return EFI_UNSUPPORTED;
         case FSW_NOT_FOUND:

@@ -185,6 +185,10 @@ fsw_status_t fsw_block_get(struct VOLSTRUCTNAME *vol, fsw_u32 phys_bno, fsw_u32 
     // TODO: allow the host driver to do its own caching; just call through if
     //  the appropriate function pointers are set
     
+    // this block number marks unused cache entries
+    if (phys_bno == FSW_INVALID_BNO)
+        return FSW_VOLUME_CORRUPTED;
+    
     if (cache_level > MAX_CACHE_LEVEL)
         cache_level = MAX_CACHE_LEVEL;
     

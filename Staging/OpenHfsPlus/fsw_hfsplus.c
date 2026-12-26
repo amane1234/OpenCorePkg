@@ -715,9 +715,11 @@ fsw_hfsplus_bt_rec_skip_key(HFSPlusBTKey *k)
 static fsw_u32
 fsw_hfsplus_bt_idx_get_child(HFSPlusBTKey *k)
 {
-    fsw_u32 *child;
-    child = (fsw_u32 *)fsw_hfsplus_bt_rec_skip_key(k);
-    return fsw_u32_be_swap(*child);
+    fsw_u32 child;
+
+    // may be unaligned
+    fsw_memcpy(&child, fsw_hfsplus_bt_rec_skip_key(k), sizeof(child));
+    return fsw_u32_be_swap(child);
 }
 
 static fsw_status_t

@@ -118,7 +118,8 @@ VOID fsw_efi_strcpy(CHAR16 *Dest, struct fsw_string *src)
     if (src->type == FSW_STRING_TYPE_EMPTY) {
         Dest[0] = 0;
     } else if (src->type == FSW_STRING_TYPE_UTF16) {
-        CopyMem(Dest, src->data, src->size);
+        if (src->size > 0)
+            CopyMem(Dest, src->data, src->size);
         Dest[src->len] = 0;
     } else {
         // TODO: coerce, recurse
