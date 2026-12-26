@@ -724,6 +724,15 @@ ParseCreateField (
 
       Context->CurrentIdentifier += 1;
 
+      //
+      // Lookup path ends at the source buffer, not at the created field.
+      //
+      if (Context->CurrentIdentifier == Context->PathEnd) {
+        CONTEXT_DECREASE_NESTING (Context);
+        Context->CurrentIdentifier--;
+        return EFI_NOT_FOUND;
+      }
+
       for (Index = 0; Index < IDENT_LEN; Index++) {
         if (*(Name + Index) != *((UINT8 *)Context->CurrentIdentifier + (IDENT_LEN - Index - 1))) {
           CONTEXT_DECREASE_NESTING (Context);
@@ -1306,6 +1315,7 @@ ParseIfElse (
   UINT8       *IfStart;
   UINT32      *CurrentPath;
   UINT8       *IfEnd;
+  UINT32      Nesting;
   EFI_STATUS  Status;
 
   CONTEXT_ENTER (Context, "IfElse");
@@ -1331,12 +1341,19 @@ ParseIfElse (
 
   //
   // FIXME: This is broken like hell.
+  // Failed terms neither restore the nesting level nor the identifier,
+  // so this has to be done here to be able to continue.
   //
-  Status = EFI_NOT_FOUND;
+  Status  = EFI_NOT_FOUND;
+  Nesting = Context->Nesting;
   while (Status != EFI_SUCCESS && Context->CurrentOpcode < IfEnd) {
     Status = InternalAcpiParseTerm (Context, Result);
     if (Status == EFI_DEVICE_ERROR) {
-      Context->CurrentOpcode += 1;
+      Context->CurrentOpcode    += 1;
+      Context->CurrentIdentifier = CurrentPath;
+      Context->Nesting           = Nesting;
+    } else if (Status == EFI_OUT_OF_RESOURCES) {
+      return Status;
     }
   }
 
@@ -1355,9 +1372,10 @@ ParseIfElse (
 
   Context->CurrentIdentifier = CurrentPath;
 
-  CONTEXT_PEEK_BYTES (Context, 1);
-
-  if (Context->CurrentOpcode[0] == AML_ELSE_OP) {
+  //
+  // If section may be the last one in the table.
+  //
+  if ((Context->CurrentOpcode < Context->TableEnd) && (Context->CurrentOpcode[0] == AML_ELSE_OP)) {
     CONTEXT_ADVANCE_OPCODE (Context);
     IfStart = Context->CurrentOpcode;
 
@@ -1377,12 +1395,19 @@ ParseIfElse (
 
     //
     // FIXME: This is broken like hell.
+    // Failed terms neither restore the nesting level nor the identifier,
+    // so this has to be done here to be able to continue.
     //
-    Status = EFI_NOT_FOUND;
+    Status  = EFI_NOT_FOUND;
+    Nesting = Context->Nesting;
     while (Status != EFI_SUCCESS && Context->CurrentOpcode < IfEnd) {
       Status = InternalAcpiParseTerm (Context, Result);
       if (Status == EFI_DEVICE_ERROR) {
-        Context->CurrentOpcode += 1;
+        Context->CurrentOpcode    += 1;
+        Context->CurrentIdentifier = CurrentPath;
+        Context->Nesting           = Nesting;
+      } else if (Status == EFI_OUT_OF_RESOURCES) {
+        return Status;
       }
     }
 
@@ -1868,12 +1893,13 @@ TranslateNameToOpcodes (
   UINT8   Index;
 
   CurrentOpcode = 0;
-  NameLength    = (UINT8)(NameEnd - Name);
   *OpcodeName   = 0;
 
-  if (NameLength > IDENT_LEN) {
+  if ((UINTN)(NameEnd - Name) > IDENT_LEN) {
     return EFI_INVALID_PARAMETER;
   }
+
+  NameLength = (UINT8)(NameEnd - Name);
 
   for (Index = 0; Index < IDENT_LEN; ++Index) {
     if (Index < NameLength) {
