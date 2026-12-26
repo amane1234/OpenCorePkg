@@ -21,6 +21,11 @@
 #include <Library/OcMp3Lib.h>
 #include "helix/mp3dec.h"
 
+//
+// Maximum size of one decoded frame in bytes, samples are 16-bit.
+//
+#define MAX_FRAME_SIZE  (MAX_NCHAN * MAX_NGRAN * MAX_NSAMP * sizeof (INT16))
+
 /**
   Ensure that buffer always has enough memory to hold one frame.
 
@@ -52,12 +57,12 @@ BufferResize (
     RemainingSize = *BufferSize - OrgOffset;
   }
 
-  if (RemainingSize >= MAX_NCHAN * MAX_NGRAN * MAX_NSAMP) {
+  if (RemainingSize >= MAX_FRAME_SIZE) {
     return TRUE;
   }
 
   if (*BufferSize == 0) {
-    *BufferSize = MAX_NCHAN * MAX_NGRAN * MAX_NSAMP * 10;
+    *BufferSize = MAX_FRAME_SIZE * 5;
     *BufferCurr = *Buffer = AllocatePool (*BufferSize);
     return *Buffer != NULL;
   }
@@ -68,7 +73,7 @@ BufferResize (
     return FALSE;
   }
 
-  ASSERT (OrgSize + MAX_NCHAN * MAX_NGRAN * MAX_NSAMP <= *BufferSize);
+  ASSERT (OrgSize + MAX_FRAME_SIZE <= *BufferSize);
 
   NewBuffer = ReallocatePool (
                 OrgSize,
