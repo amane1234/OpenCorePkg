@@ -253,7 +253,7 @@ BmMatchUsbWwid (
   //
   CompareStr = (CHAR16 *)(UINTN)(UsbWwid + 1);
   CompareLen = (DevicePathNodeLength (UsbWwid) - sizeof (USB_WWID_DEVICE_PATH)) / sizeof (CHAR16);
-  if (CompareStr[CompareLen - 1] == L'\0') {
+  if ((CompareLen > 0) && (CompareStr[CompareLen - 1] == L'\0')) {
     CompareLen--;
   }
 
@@ -525,26 +525,34 @@ BmExpandMediaDevicePath (
   //
   NextFullPath = NULL;
   Size         = GetDevicePathSize (DevicePath) - END_DEVICE_PATH_LENGTH;
-  gBS->LocateHandleBuffer (
-         ByProtocol,
-         &gEfiSimpleFileSystemProtocolGuid,
-         NULL,
-         &NumberSimpleFileSystemHandles,
-         &SimpleFileSystemHandles
-         );
+  Status       = gBS->LocateHandleBuffer (
+                        ByProtocol,
+                        &gEfiSimpleFileSystemProtocolGuid,
+                        NULL,
+                        &NumberSimpleFileSystemHandles,
+                        &SimpleFileSystemHandles
+                        );
+  if (EFI_ERROR (Status)) {
+    return NULL;
+  }
+
   for (Index = 0; Index < NumberSimpleFileSystemHandles; Index++) {
     //
     // Get the device path size of SimpleFileSystem handle
     //
     TempDevicePath = DevicePathFromHandle (SimpleFileSystemHandles[Index]);
-    TempSize       = GetDevicePathSize (TempDevicePath) - END_DEVICE_PATH_LENGTH;
+    if (TempDevicePath == NULL) {
+      continue;
+    }
+
+    TempSize = GetDevicePathSize (TempDevicePath) - END_DEVICE_PATH_LENGTH;
     //
     // Check whether the device path of boot option is part of the SimpleFileSystem handle's device path
     //
     if ((Size <= TempSize) && (CompareMem (TempDevicePath, DevicePath, Size) == 0)) {
       // CHANGE: Do not append EFI boot file.
       NextFullPath = DuplicateDevicePath (TempDevicePath);
-      if (GetNext) {
+      if (GetNext || (NextFullPath == NULL)) {
         break;
       } else {
         GetNext = (BOOLEAN)(CompareMem (NextFullPath, FullPath, GetDevicePathSize (NextFullPath)) == 0);
@@ -702,7 +710,11 @@ BmExpandPartitionDevicePath (
         // Find the matched partition device path
         //
         TempDevicePath = AppendDevicePath (BlockIoDevicePath, NextDevicePathNode (FilePath));
-        FullPath       = OcGetNextLoadOptionDevicePath (TempDevicePath, NULL);
+        if (TempDevicePath == NULL) {
+          continue;
+        }
+
+        FullPath = OcGetNextLoadOptionDevicePath (TempDevicePath, NULL);
         FreePool (TempDevicePath);
 
         if (FullPath != NULL) {
@@ -877,6 +889,7 @@ BmExpandHyperVDevicePath (
   {
     FileScsiPath = (SCSI_DEVICE_PATH *)FilePath;
     FilePath     = NextDevicePathNode (FilePath);
+    FilePathSize = GetDevicePathSize (FilePath);
   }
 
   Status = gBS->LocateHandleBuffer (
@@ -1125,6 +1138,7 @@ OcGetNextLoadOptionDevicePath (
     }
   }
 
+  Node   = FilePath;
   Status = gBS->LocateDevicePath (&gEfiBlockIoProtocolGuid, &Node, &Handle);
   if (!EFI_ERROR (Status) && IsDevicePathEnd (Node)) {
     return BmExpandMediaDevicePath (FilePath, FullPath, Handle);

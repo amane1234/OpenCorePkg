@@ -329,6 +329,7 @@ InternalExpandNewPath (
   EFI_DEVICE_PATH_PROTOCOL  *HdNode;
   UINTN                     PrefixSize;
   EFI_DEVICE_PATH_PROTOCOL  *ExpandedPath;
+  EFI_DEVICE_PATH_PROTOCOL  *PrevExpandedPath;
   EFI_DEVICE_PATH_PROTOCOL  *ExpandedNode;
 
   DebugPrintDevicePath (DEBUG_VERBOSE, "Expanding new DP from", *DevicePath);
@@ -358,12 +359,20 @@ InternalExpandNewPath (
   // Expand the Device Path based of the HD node and sanity-check it
   // likely describes the intended path.
   //
-  for (
-       ExpandedPath = OcGetNextLoadOptionDevicePath (HdNode, NULL);
-       ExpandedPath != NULL;
-       ExpandedPath = OcGetNextLoadOptionDevicePath (HdNode, ExpandedPath)
-       )
-  {
+  PrevExpandedPath = NULL;
+  while (TRUE) {
+    ExpandedPath = OcGetNextLoadOptionDevicePath (HdNode, PrevExpandedPath);
+
+    if (PrevExpandedPath != NULL) {
+      FreePool (PrevExpandedPath);
+    }
+
+    if (ExpandedPath == NULL) {
+      break;
+    }
+
+    PrevExpandedPath = ExpandedPath;
+
     DebugPrintDevicePath (DEBUG_VERBOSE, "DP candidate", ExpandedPath);
     //
     // Skip this expansion if the prefix does not match.
@@ -685,9 +694,14 @@ InternalFixAppleBootDevicePathVirtioNode (
     // Otherwise we picked up wrong partition and need to retry.
     //
     if ((UINTN)NewDeviceNode > (UINTN)TestedDeviceNode) {
-      RestoreContext->OldPath = *DevicePath;
-      *DevicePath             = FixedDevicePath;
-      *DevicePathNode         = TestedDeviceNode;
+      if (RestoreContext != NULL) {
+        RestoreContext->OldPath = *DevicePath;
+      } else {
+        FreePool (*DevicePath);
+      }
+
+      *DevicePath     = FixedDevicePath;
+      *DevicePathNode = TestedDeviceNode;
       FreePool (HandleBuffer);
       return 1;
     }
@@ -979,6 +993,7 @@ OcFixAppleBootDevicePath (
     //
     // Retrieve the first Device Path node that cannot be located.
     //
+    Device               = NULL;
     *RemainingDevicePath = *DevicePath;
     gBS->LocateDevicePath (
            &gEfiDevicePathProtocolGuid,
