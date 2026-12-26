@@ -95,8 +95,8 @@ OcLoadAndRunImage (
     }
 
     if (OptionalData != NULL) {
-      LoadedImage->LoadOptionsSize = (UINT32)StrSize (OptionalData);
-      LoadedImage->LoadOptions     = AllocateCopyPool (LoadedImage->LoadOptionsSize, OptionalData);
+      LoadedImage->LoadOptions     = AllocateCopyPool (StrSize (OptionalData), OptionalData);
+      LoadedImage->LoadOptionsSize = LoadedImage->LoadOptions != NULL ? (UINT32)StrSize (OptionalData) : 0;
     }
   }
 

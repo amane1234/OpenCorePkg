@@ -77,6 +77,10 @@ ReloadPciRom (
   RomBarOffset = (UINTN)RomBar;
 
   do {
+    if (RomBarOffset - (UINTN)RomBar + sizeof (EFI_PCI_EXPANSION_ROM_HEADER) > RomSize) {
+      break;
+    }
+
     LoadROM      = FALSE;
     EfiRomHeader = (EFI_PCI_EXPANSION_ROM_HEADER *)(UINTN)RomBarOffset;
 
@@ -106,7 +110,7 @@ ReloadPciRom (
 
     ImageSize = Pcir->ImageLength * 512;
 
-    if (RomBarOffset - (UINTN)RomBar + ImageSize > RomSize) {
+    if ((ImageSize == 0) || (RomBarOffset - (UINTN)RomBar + ImageSize > RomSize)) {
       break;
     }
 
@@ -141,7 +145,7 @@ ReloadPciRom (
 
             if (!EFI_ERROR (Status)) {
               DecompressedImageBuffer = AllocateZeroPool (DestinationSize);
-              if (ImageBuffer != NULL) {
+              if (DecompressedImageBuffer != NULL) {
                 Scratch = AllocateZeroPool (ScratchSize);
                 if (Scratch != NULL) {
                   Status = Decompress->Decompress (
@@ -165,6 +169,8 @@ ReloadPciRom (
               }
             }
           }
+        } else {
+          LoadROM = TRUE;
         }
 
         if (LoadROM) {
@@ -178,6 +184,10 @@ ReloadPciRom (
                             ImageLength,
                             &ImageHandle
                             );
+
+          if (FilePath != NULL) {
+            FreePool (FilePath);
+          }
 
           if (!EFI_ERROR (Status)) {
             gBS->StartImage (ImageHandle, NULL, NULL);
