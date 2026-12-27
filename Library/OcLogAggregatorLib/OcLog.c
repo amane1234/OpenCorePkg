@@ -424,14 +424,15 @@ InternalLogAddEntry (
           }
         } else {
           //
-          // Always overwriting file completely is most reliable.
-          // It is slow, but fixed size write is more reliable with broken FAT32 driver.
+          // Keeping the file size fixed is more reliable with broken FAT32 driver.
           //
-          OcSetFileData (
+          InternalLogFileUpdate (
             OcLog->FileSystem,
             OcLog->FilePath,
             Private->AsciiBuffer,
-            (UINT32)Private->AsciiBufferSize
+            Private->AsciiBufferSize,
+            Private->AsciiBufferWrittenOffset,
+            &Private->AsciiBufferFlushedOffset
             );
         }
       }
@@ -685,6 +686,11 @@ OcConfigureLogProtocol (
 
     if (OcLog->UnsafeLogFile != NULL) {
       OcLog->UnsafeLogFile->Close (OcLog->UnsafeLogFile);
+    } else {
+      //
+      // Safe mode offset does not apply to the new log file.
+      //
+      OC_LOG_PRIVATE_DATA_FROM_OC_LOG_THIS (OcLog)->AsciiBufferFlushedOffset = 0;
     }
 
     if (OcLog->FilePath != NULL) {
@@ -762,11 +768,15 @@ OcConfigureLogProtocol (
          && (OC_LOG_PRIVATE_DATA_FROM_OC_LOG_THIS (OcLog)->AsciiBufferSize > 0)
             )
       {
-        OcSetFileData (
+        Private                           = OC_LOG_PRIVATE_DATA_FROM_OC_LOG_THIS (OcLog);
+        Private->AsciiBufferFlushedOffset = 0;
+        InternalLogFileUpdate (
           LogRoot,
           LogPath,
-          OC_LOG_PRIVATE_DATA_FROM_OC_LOG_THIS (OcLog)->AsciiBuffer,
-          (UINT32)OC_LOG_PRIVATE_DATA_FROM_OC_LOG_THIS (OcLog)->AsciiBufferSize
+          Private->AsciiBuffer,
+          Private->AsciiBufferSize,
+          Private->AsciiBufferWrittenOffset,
+          &Private->AsciiBufferFlushedOffset
           );
       }
     } else {

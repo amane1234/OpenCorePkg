@@ -12,6 +12,7 @@
   WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 **/
 
+#include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/DebugLib.h>
 #include <Library/OcDriverConnectionLib.h>
@@ -195,14 +196,18 @@ OcRegisterDriversToHighestPriority (
                 );
 }
 
-EFI_STATUS
-OcConnectDrivers (
-  VOID
+/**
+  Mark handles that were produced by a bus driver on top of another handle.
+**/
+STATIC
+VOID
+OcMarkChildHandles (
+  IN  EFI_HANDLE  *Handles,
+  IN  UINTN       HandleCount,
+  OUT BOOLEAN     *IsChild
   )
 {
   EFI_STATUS                           Status;
-  UINTN                                HandleCount;
-  EFI_HANDLE                           *HandleBuffer;
   UINTN                                DeviceIndex;
   UINTN                                HandleIndex;
   UINTN                                ProtocolIndex;
@@ -211,7 +216,68 @@ OcConnectDrivers (
   UINTN                                ProtocolCount;
   EFI_OPEN_PROTOCOL_INFORMATION_ENTRY  *ProtocolInfos;
   UINTN                                ProtocolInfoCount;
-  BOOLEAN                              Connect;
+
+  ZeroMem (IsChild, HandleCount * sizeof (*IsChild));
+
+  for (HandleIndex = 0; HandleIndex < HandleCount; ++HandleIndex) {
+    //
+    // Retrieve the list of all the protocols on each handle
+    //
+    Status = gBS->ProtocolsPerHandle (
+                    Handles[HandleIndex],
+                    &ProtocolGuids,
+                    &ProtocolCount
+                    );
+
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    for (ProtocolIndex = 0; ProtocolIndex < ProtocolCount; ++ProtocolIndex) {
+      //
+      // Retrieve the list of agents that have opened each protocol
+      //
+      Status = gBS->OpenProtocolInformation (
+                      Handles[HandleIndex],
+                      ProtocolGuids[ProtocolIndex],
+                      &ProtocolInfos,
+                      &ProtocolInfoCount
+                      );
+
+      if (EFI_ERROR (Status)) {
+        continue;
+      }
+
+      for (InfoIndex = 0; InfoIndex < ProtocolInfoCount; ++InfoIndex) {
+        if ((ProtocolInfos[InfoIndex].Attributes & EFI_OPEN_PROTOCOL_BY_CHILD_CONTROLLER) != EFI_OPEN_PROTOCOL_BY_CHILD_CONTROLLER) {
+          continue;
+        }
+
+        for (DeviceIndex = 0; DeviceIndex < HandleCount; ++DeviceIndex) {
+          if (ProtocolInfos[InfoIndex].ControllerHandle == Handles[DeviceIndex]) {
+            IsChild[DeviceIndex] = TRUE;
+          }
+        }
+      }
+
+      FreePool (ProtocolInfos);
+    }
+
+    FreePool (ProtocolGuids);
+  }
+}
+
+EFI_STATUS
+OcConnectDrivers (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+  UINTN       HandleCount;
+  EFI_HANDLE  *HandleBuffer;
+  UINTN       DeviceIndex;
+  BOOLEAN     *IsChild;
+  BOOLEAN     Outdated;
 
   //
   // We locate only handles with device paths as connecting other handles
@@ -229,62 +295,38 @@ OcConnectDrivers (
     return Status;
   }
 
+  IsChild = AllocatePool (HandleCount * sizeof (*IsChild));
+  if (IsChild == NULL) {
+    FreePool (HandleBuffer);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Outdated = TRUE;
+
   for (DeviceIndex = 0; DeviceIndex < HandleCount; ++DeviceIndex) {
+    //
+    // Only connecting changes parent-child relations, do not rescan otherwise.
+    //
+    if (Outdated) {
+      OcMarkChildHandles (HandleBuffer, HandleCount, IsChild);
+      Outdated = FALSE;
+    }
+
     //
     // Only connect parent handles as we connect recursively.
     // This improves the performance by more than 30 seconds
     // with drives installed into Marvell SATA controllers on APTIO IV.
     //
-    Connect = TRUE;
-    for (HandleIndex = 0; HandleIndex < HandleCount && Connect; ++HandleIndex) {
-      //
-      // Retrieve the list of all the protocols on each handle
-      //
-      Status = gBS->ProtocolsPerHandle (
-                      HandleBuffer[HandleIndex],
-                      &ProtocolGuids,
-                      &ProtocolCount
-                      );
-
-      if (EFI_ERROR (Status)) {
-        continue;
-      }
-
-      for (ProtocolIndex = 0; ProtocolIndex < ProtocolCount && Connect; ++ProtocolIndex) {
-        //
-        // Retrieve the list of agents that have opened each protocol
-        //
-        Status = gBS->OpenProtocolInformation (
-                        HandleBuffer[HandleIndex],
-                        ProtocolGuids[ProtocolIndex],
-                        &ProtocolInfos,
-                        &ProtocolInfoCount
-                        );
-
-        if (!EFI_ERROR (Status)) {
-          for (InfoIndex = 0; InfoIndex < ProtocolInfoCount && Connect; ++InfoIndex) {
-            if (  (ProtocolInfos[InfoIndex].ControllerHandle == HandleBuffer[DeviceIndex])
-               && ((ProtocolInfos[InfoIndex].Attributes & EFI_OPEN_PROTOCOL_BY_CHILD_CONTROLLER) == EFI_OPEN_PROTOCOL_BY_CHILD_CONTROLLER))
-            {
-              Connect = FALSE;
-            }
-          }
-
-          FreePool (ProtocolInfos);
-        }
-      }
-
-      FreePool (ProtocolGuids);
-    }
-
-    if (Connect) {
+    if (!IsChild[DeviceIndex]) {
       //
       // We connect all handles to all drivers as otherwise fs drivers may not be seen.
       //
       gBS->ConnectController (HandleBuffer[DeviceIndex], NULL, NULL, TRUE);
+      Outdated = TRUE;
     }
   }
 
+  FreePool (IsChild);
   FreePool (HandleBuffer);
 
   return EFI_SUCCESS;

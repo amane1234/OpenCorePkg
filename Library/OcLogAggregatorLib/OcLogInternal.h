@@ -53,6 +53,26 @@ typedef struct {
   OC_LOG_PROTOCOL          OcLog;
 } OC_LOG_PRIVATE_DATA;
 
+/**
+  Bring the log file up to date with the log buffer.
+
+  @param[in]     FileSystem     Log file system root.
+  @param[in]     FilePath       Log file path.
+  @param[in]     Buffer         Log buffer, zero filled past WrittenOffset.
+  @param[in]     BufferSize     Log buffer and file size.
+  @param[in]     WrittenOffset  Amount of log data in the buffer.
+  @param[in,out] FlushedOffset  Amount of log data in the file, 0 to write it whole.
+**/
+VOID
+InternalLogFileUpdate (
+  IN     EFI_FILE_PROTOCOL  *FileSystem,
+  IN     CONST CHAR16       *FilePath,
+  IN     CONST CHAR8        *Buffer,
+  IN     UINTN              BufferSize,
+  IN     UINTN              WrittenOffset,
+  IN OUT UINTN              *FlushedOffset
+  );
+
 OC_LOG_PROTOCOL *
 InternalGetOcLog (
   VOID

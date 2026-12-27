@@ -43,6 +43,8 @@ Ersiter
 - Fixed OpenCanopy absolute pointer position at the screen edge and division by zero with unsupported axes
 - Fixed device path fixing writing through NULL pointer for VirtIO disks
 - Fixed emulated NVRAM file being deleted when the new one is too large
+- Improved safe file logging speed by rewriting only the changed blocks of the log file
+- Improved driver connection speed by rescanning handles only after connecting a controller
 
 #### v1.0.8
 - Fixed macrecovery utility on Windows, thx @pzhlkj6612

@@ -75,6 +75,8 @@ Utilities/TestDiskImage/DiskImage
 Utilities/TestHelloWorld/HelloWorld
 Utilities/TestAcpiState/TestAcpiState
 Utilities/TestAtapiPath/TestAtapiPath
+Utilities/TestDriverConnection/TestDriverConnection
+Utilities/TestLogFile/TestLogFile
 Utilities/TestImg4/Img4
 Utilities/TestMp3/Mp3
 Utilities/TestMp3/test.bin

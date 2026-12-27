@@ -62,3 +62,4 @@
   OcLogInternal.h
   OcAppleLog.c
   OcLog.c
+  OcLogFile.c
